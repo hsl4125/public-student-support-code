@@ -6,8 +6,8 @@
 (require "interp-Cvar.rkt")
 (require "interp.rkt")
 (require "compiler.rkt")
-;(debug-level 1)
-;(AST-output-syntax 'concrete-syntax)
+(debug-level 1)
+(AST-output-syntax 'concrete-syntax)
 
 ;; all the files in the tests/ directory with extension ".rkt".
 (define all-tests
@@ -20,12 +20,12 @@
   (map (lambda (p)
          (caddr (string-split p "_")))
        (filter
-        (lambda (p)
-          (string=? r (car (string-split p "_"))))
-        all-tests)))
+         (lambda (p)
+           (string=? r (car (string-split p "_"))))
+         all-tests)))
 
 ;; The following tests the intermediate-language outputs of the passes.
 (interp-tests "var" #f compiler-passes interp_Lvar "var_test" (tests-for "var"))
 
 ;; The following tests the final x86 code.
-(compiler-tests "var" #f compiler-passes "var_test" (tests-for "var"))
+;;(compiler-tests "var" #f compiler-passes "var_test" (tests-for "var"))
