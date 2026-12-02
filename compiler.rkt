@@ -74,9 +74,59 @@
   (match p
     [(Program info e) (Program info ((uniquify-exp '()) e))]))
 
+
+(define (rco-atom e)
+  (define new-tmp (gensym 'tmp))
+  (match e
+    [(Var x) (values (Var x) '())]
+    [(Int n) (values (Int n) '())]
+    [(Prim 'read '()) (values (Var new-tmp) (list (cons new-tmp (Prim 'read '()))))]
+    [(Prim '- (list e1))
+     (define-values (atom bindings)
+       (rco-atom e1))
+     (values (Var new-tmp) (append bindings (list (cons new-tmp (Prim '- (list atom))))))]
+    [(Prim op (list e1 e2))
+     (define-values (atom1 bindings1)
+       (rco-atom e1))
+     (define-values (atom2 bindings2)
+       (rco-atom e2))
+     (define bindings (append bindings1 bindings2))
+     (values (Var new-tmp) (append bindings (list (cons new-tmp (Prim op (list atom1 atom2))))))]
+    [(Let x rhs body)
+     (define rhs^ (rco-exp rhs))
+     (define-values (body-atom body-bindings)
+       (rco-atom body))
+     (values body-atom (cons (cons x rhs^) body-bindings))]
+    )
+  )
+
+(define (rco-exp e)
+  (define (wrap-bindings bindings body)
+    (foldr (lambda (bindings body)
+             (Let (car bindings) (cdr bindings) body))
+           body
+           bindings))
+  (match e
+    [(Var x) (Var x)]
+    [(Int n) (Int n)]
+    [(Prim 'read '()) (Prim 'read '())]
+    [(Prim op es)
+     (define-values (atoms bindings)
+       (for/fold ([atoms '()] [bindings '()])
+                 ([e es])
+         (define-values (atom e-bindings) (rco-atom e))
+         (values (append atoms (list atom))
+                 (append bindings e-bindings))))
+     (wrap-bindings bindings (Prim op atoms))]
+    [(Let x rhs body)
+     (define-values (atom bindings) (rco-atom body))
+     (Let x (rco-exp rhs) (wrap-bindings bindings atom))]))
+
 ;; remove-complex-opera* : Lvar -> Lvar^mon
 (define (remove-complex-opera* p)
-  (error "TODO: code goes here (remove-complex-opera*)"))
+  (match p
+    [(Program info e) (Program info (rco-exp e))]
+    [_ (error "unsupported error: remove-complex-opera*")]))
 
 ;; explicate-control : Lvar^mon -> Cvar
 (define (explicate-control p)
@@ -105,7 +155,7 @@
   `(
     ;; Uncomment the following passes as you finish them.
     ("uniquify" ,uniquify ,interp_Lvar ,type-check-Lvar)
-    ;; ("remove complex opera*" ,remove-complex-opera* ,interp_Lvar ,type-check-Lvar)
+    ("remove complex opera*" ,remove-complex-opera* ,interp_Lvar ,type-check-Lvar)
     ;; ("explicate control" ,explicate-control ,interp-Cvar ,type-check-Cvar)
     ;; ("instruction selection" ,select-instructions ,interp-pseudo-x86-0)
     ;; ("assign homes" ,assign-homes ,interp-x86-0)
