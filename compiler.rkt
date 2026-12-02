@@ -72,7 +72,8 @@
 ;; uniquify : Lvar -> Lvar
 (define (uniquify p)
   (match p
-    [(Program info e) (Program info ((uniquify-exp '()) e))]))
+    [(Program info e) (Program info ((uniquify-exp '()) e))]
+    [_ (error "unsupported error: uniquify")]))
 
 
 (define (rco-atom e)
