@@ -85,17 +85,14 @@
     [(Var x) (values (Var x) '())]
     [(Int n) (values (Int n) '())]
     [(Prim 'read '()) (values (Var new-tmp) (list (cons new-tmp (Prim 'read '()))))]
-    [(Prim '- (list e1))
-     (define-values (atom bindings)
-       (rco-atom e1))
-     (values (Var new-tmp) (append bindings (list (cons new-tmp (Prim '- (list atom))))))]
-    [(Prim op (list e1 e2))
-     (define-values (atom1 bindings1)
-       (rco-atom e1))
-     (define-values (atom2 bindings2)
-       (rco-atom e2))
-     (define bindings (append bindings1 bindings2))
-     (values (Var new-tmp) (append bindings (list (cons new-tmp (Prim op (list atom1 atom2))))))]
+    [(Prim op es)
+     (define-values (atoms bindings)
+       (for/fold ([atoms '()] [bindings '()])
+                 ([e es])
+         (define-values (atom e-bindings) (rco-atom e))
+         (values (append atoms (list atom))
+                 (append bindings e-bindings))))
+     (values (Var new-tmp) (append bindings (list (cons new-tmp (Prim op atoms)))))]
     [(Let x rhs body)
      (define rhs^ (rco-exp rhs))
      (define-values (body-atom body-bindings)
