@@ -237,9 +237,37 @@
                              (Block '() (select-tail e)))))]
     [_ (error "select-instructions unhandled case" p)]))
 
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Assign Homes
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
 ;; assign-homes : x86var -> x86var
 (define (assign-homes p)
-  (error "TODO: code goes here (assign-homes)"))
+  (match p
+    [(X86Program info
+                 (list (cons 'start
+                             (Block '() instrs))))
+     (define locals-types (dict-ref info 'locals-types))
+     (define locals-count (dict-count locals-types))
+     (define locals-stack (for/list ([x (in-dict-keys locals-types)] [i (in-range locals-count)])
+                            (define offset (* -8 (+ 1 i)))
+                            (cons x (Deref 'rbp offset))))
+     (define (round-up-16 n) (* 16 (ceiling (/ n 16))))
+     (define new-info (dict-set info 'stack-space (round-up-16 (* 8 locals-count))))
+     (define (replace-var arg)
+       (match arg
+         [(Var x) (dict-ref locals-stack x)]
+         [_ arg]))
+     (define new-instrs
+       (for/list ([instr instrs])
+         (match instr
+           [(Instr name args)
+            (Instr name (map replace-var args))]
+           [_ instr])))
+     (X86Program new-info
+                 (list (cons 'start
+                             (Block '() new-instrs))))]
+    [_ (error "assign-homes unhandled case" p)]))
 
 ;; patch-instructions : x86var -> x86int
 (define (patch-instructions p)
@@ -259,7 +287,7 @@
     ("remove complex opera*" ,remove-complex-opera* ,interp_Lvar ,type-check-Lvar)
     ("explicate control" ,explicate-control ,interp-Cvar ,type-check-Cvar)
     ("instruction selection" ,select-instructions ,interp-pseudo-x86-0)
-    ;; ("assign homes" ,assign-homes ,interp-x86-0)
+    ("assign homes" ,assign-homes ,interp-x86-0)
     ;; ("patch instructions" ,patch-instructions ,interp-x86-0)
     ;; ("prelude-and-conclusion" ,prelude-and-conclusion ,interp-x86-0)
     ))
