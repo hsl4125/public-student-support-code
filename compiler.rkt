@@ -269,9 +269,39 @@
                              (Block '() new-instrs))))]
     [_ (error "assign-homes unhandled case" p)]))
 
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Patch Instructions
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
 ;; patch-instructions : x86var -> x86int
 (define (patch-instructions p)
-  (error "TODO: code goes here (patch-instructions)"))
+  (match p
+    [(X86Program info
+                 (list (cons 'start
+                             (Block '() instrs))))
+     (define INT32-MAX (- (expt 2 31) 1))
+     (define INT32-MIN (expt -2 31))
+     (define patch-all
+       (append-map
+         (lambda (instr)
+           (match instr
+             ;; op: movq, addq, subq
+             [(Instr op (list (Deref 'rbp offset1) (Deref 'rbp offset2)))
+              #:when (memq op '(movq addq subq))
+              (list (Instr 'movq (list (Deref 'rbp offset1) (Reg 'rax)))
+                    (Instr op (list (Reg 'rax) (Deref 'rbp offset2))))]
+             [(Instr op (list (Imm n) (Deref 'rbp offset)))
+              #:when (and (memq op '(movq addq subq))
+                          (or (< n INT32-MIN) (> n INT32-MAX)))
+              (list (Instr 'movq (list (Imm n) (Reg 'rax)))
+                    (Instr op (list (Reg 'rax) (Deref 'rbp offset))))]
+             [_ (list instr)]))
+         instrs))
+
+     (X86Program info
+                 (list (cons 'start
+                             (Block '() patch-all))))]
+    [_ (error "patch-instructions" p)]))
 
 ;; prelude-and-conclusion : x86int -> x86int
 (define (prelude-and-conclusion p)
@@ -288,6 +318,6 @@
     ("explicate control" ,explicate-control ,interp-Cvar ,type-check-Cvar)
     ("instruction selection" ,select-instructions ,interp-pseudo-x86-0)
     ("assign homes" ,assign-homes ,interp-x86-0)
-    ;; ("patch instructions" ,patch-instructions ,interp-x86-0)
+    ("patch instructions" ,patch-instructions ,interp-x86-0)
     ;; ("prelude-and-conclusion" ,prelude-and-conclusion ,interp-x86-0)
     ))
