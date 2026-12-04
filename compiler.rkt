@@ -73,7 +73,7 @@
 (define (uniquify p)
   (match p
     [(Program info e) (Program info ((uniquify-exp '()) e))]
-    [_ (error "unsupported error: uniquify")]))
+    [_ (error "uniquify unhandled case" p)]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Remove Complex Operands
@@ -127,7 +127,7 @@
 (define (remove-complex-opera* p)
   (match p
     [(Program info e) (Program info (rco-exp e))]
-    [_ (error "unsupported error: remove-complex-opera*")]))
+    [_ (error "remove-complex-opera* unhandled case" p)]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Explicate Control
@@ -301,10 +301,10 @@
      (X86Program info
                  (list (cons 'start
                              (Block '() patch-all))))]
-    [_ (error "patch-instructions" p)]))
+    [_ (error "patch-instructions unhandled case" p)]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;; Generate Prelude and Conclusion
+;; Prelude and Conclusion
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ;; prelude-and-conclusion : x86int -> x86int
