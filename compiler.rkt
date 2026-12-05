@@ -80,12 +80,17 @@
 ;; Remove Complex Operands
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+;; rco-atom : exp -> exp * (var * exp) list
 (define (rco-atom e)
   (define new-tmp (gensym 'tmp))
   (match e
     [(Var x) (values (Var x) '())]
     [(Int n) (values (Int n) '())]
     [(Prim 'read '()) (values (Var new-tmp) (list (cons new-tmp (Prim 'read '()))))]
+    [(Let x rhs body)
+     (define new-rhs (rco-exp rhs))
+     (define-values (new-body body-bindings) (rco-atom body))
+     (values new-body (cons (cons x new-rhs) body-bindings))]
     [(Prim op es)
      (define-values (atoms bindings)
        (for/fold ([atoms '()] [bindings '()])
@@ -94,20 +99,11 @@
          (values (append atoms (list atom))
                  (append bindings e-bindings))))
      (values (Var new-tmp) (append bindings (list (cons new-tmp (Prim op atoms)))))]
-    [(Let x rhs body)
-     (define rhs^ (rco-exp rhs))
-     (define-values (body-atom body-bindings)
-       (rco-atom body))
-     (values body-atom (cons (cons x rhs^) body-bindings))]
     )
   )
 
+;; rco-exp : exp -> exp
 (define (rco-exp e)
-  (define (wrap-bindings bindings body)
-    (foldr (lambda (bindings body)
-             (Let (car bindings) (cdr bindings) body))
-           body
-           bindings))
   (match e
     [(Var x) (Var x)]
     [(Int n) (Int n)]
@@ -119,10 +115,14 @@
          (define-values (atom e-bindings) (rco-atom e))
          (values (append atoms (list atom))
                  (append bindings e-bindings))))
-     (wrap-bindings bindings (Prim op atoms))]
+     (define (make-lets bindings body)
+       (foldr (lambda (bindings body)
+                (Let (car bindings) (cdr bindings) body))
+              body
+              bindings))
+     (make-lets bindings (Prim op atoms))]
     [(Let x rhs body)
-     (define-values (atom bindings) (rco-atom body))
-     (Let x (rco-exp rhs) (wrap-bindings bindings atom))]))
+     (Let x (rco-exp rhs) (rco-exp body))]))
 
 ;; remove-complex-opera* : Lvar -> Lvar^mon
 (define (remove-complex-opera* p)
