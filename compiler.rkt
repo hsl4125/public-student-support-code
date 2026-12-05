@@ -64,8 +64,9 @@
        (Var (dict-ref env x))]
       [(Int n) (Int n)]
       [(Let x exp body)
-       (define new-x (gensym x))
-       (Let new-x ((uniquify-exp env) exp) ((uniquify-exp (dict-set env x new-x)) body))]
+       (let* ([new-x (gensym x)]
+              [new-env (dict-set env x new-x)])
+         (Let new-x ((uniquify-exp env) exp) ((uniquify-exp new-env) body)))]
       [(Prim op es)
        (Prim op (for/list ([e es]) ((uniquify-exp env) e)))])))
 
