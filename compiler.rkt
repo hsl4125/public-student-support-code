@@ -136,27 +136,15 @@
 
 (define (explicate-tail e)
   (match e
-    [(Var x)
-     (Return (Var x))]
-    [(Int n)
-     (Return (Int n))]
     [(Let x rhs body)
      (explicate-assign rhs x (explicate-tail body))]
-    [(Prim op es)
-     (Return (Prim op es))]
-    [_ (error "explicate_tail unhandled case" e)]))
+    [_ (Return e)]))
 
 (define (explicate-assign e x cont)
   (match e
-    [(Var x^)
-     (Seq (Assign (Var x) (Var x^)) cont)]
-    [(Int n)
-     (Seq (Assign (Var x) (Int n)) cont)]
     [(Let y rhs body)
      (explicate-assign rhs y (explicate-assign body x cont))]
-    [(Prim op es)
-     (Seq (Assign (Var x) (Prim op es)) cont)]
-    [_ (error "explicate-assign unhandled case" e)]))
+    [_ (Seq (Assign (Var x) e) cont)]))
 
 ;; explicate-control : Lvar^mon -> Cvar
 (define (explicate-control p)
