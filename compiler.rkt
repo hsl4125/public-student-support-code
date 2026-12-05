@@ -157,7 +157,7 @@
 ;; Select Instructions
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(define (select-atm atm)
+(define (select-instr-atm atm)
   (match atm
     [(Int n)
      (Imm n)]
@@ -165,57 +165,47 @@
      (Var x)]
     [_ (error "select-atm unhandled case" atm)]))
 
-(define (select-stmt stmt)
-  (match stmt
-    [(Assign (Var dst) (Int n))
-     (list (Instr 'movq (list (Imm n) (Var dst))))]
-    [(Assign (Var dst) (Var src))
-     (list (Instr 'movq (list (Var src) (Var dst))))]
-    [(Assign (Var dst) (Prim 'read '()))
+(define (select-instr-assign lhs rhs)
+  (match rhs
+    [(Int _)
+     (list (Instr 'movq (list (select-instr-atm rhs) lhs)))]
+    [(Var _)
+     (list (Instr 'movq (list (select-instr-atm rhs) lhs)))]
+    [(Prim 'read '())
      (list (Callq 'read_int 0)
-           (Instr 'movq (list (Reg 'rax) (Var dst))))]
-    [(Assign (Var dst) (Prim '- (list atm)))
-     (list (Instr 'movq (list (select-atm atm) (Var dst)))
-           (Instr 'negq (list (Var dst))))]
-    [(Assign (Var dst) (Prim '+ (list atm (Var x)))) #:when (equal? dst x)
-     (list (Instr 'addq (list (select-atm atm) (Var dst))))]
-    [(Assign (Var dst) (Prim '+ (list atm1 atm2)))
-     (list (Instr 'movq (list (select-atm atm1) (Var dst)))
-           (Instr 'addq (list (select-atm atm2) (Var dst))))]
-    [(Assign (Var dst) (Prim '- (list atm1 atm2)))
-     (list (Instr 'movq (list (select-atm atm1) (Reg 'rax)))
-           (Instr 'subq (list (select-atm atm2) (Reg 'rax)))
-           (Instr 'movq (list (Reg 'rax) (Var dst))))]
-    [_ (error "select-stmt unhandled case" stmt)]))
+           (Instr 'movq (list (Reg 'rax) lhs)))]
+    [(Prim '- (list atm))
+     (list (Instr 'movq (list (select-instr-atm atm) lhs))
+           (Instr 'negq (list lhs)))]
+    [(Prim '+ (list atm1 atm2))
+     (list (Instr 'movq (list (select-instr-atm atm1) lhs))
+           (Instr 'addq (list (select-instr-atm atm2) lhs)))]
+    [(Prim '- (list atm1 atm2))
+     (list (Instr 'movq (list (select-instr-atm atm1) lhs))
+           (Instr 'subq (list (select-instr-atm atm2) lhs)))]
+    [_ (error "select-instr-assign" rhs)]))
 
-(define (select-tail tail)
-  (define JmpConclusion
-    (Jmp 'conclusion))
+(define (select-instr-stmt stmt)
+  (match stmt
+    [(Assign (Var lhs) (Prim '+ (list atm1 (Var x2)))) #:when (equal? lhs x2)
+     (list (Instr 'addq (list (select-instr-atm atm1) (Var lhs))))]
+    [(Assign (Var lhs) (Prim '+ (list (Var x1) atm2))) #:when (equal? lhs x1)
+     (list (Instr 'addq (list (select-instr-atm atm2) (Var lhs))))]
+    [(Assign lhs rhs)
+     (select-instr-assign lhs rhs)]
+    [_ (error "select-instr-stmt" stmt)]))
+
+(define (select-instr-tail tail)
   (match tail
-    [(Return (Int n))
-     (list (Instr 'movq (list (Imm n) (Reg 'rax)))
-           JmpConclusion)]
-    [(Return (Var x))
-     (list (Instr 'movq (list (Var x) (Reg 'rax)))
-           JmpConclusion)]
+    [(Seq stmt t*)
+     (append (select-instr-stmt stmt) (select-instr-tail t*))]
     [(Return (Prim 'read '()))
      (list (Callq 'read_int 0)
-           JmpConclusion)]
-    [(Return (Prim '- (list atm)))
-     (list (Instr 'movq (list (select-atm atm) (Reg 'rax)))
-           (Instr 'negq (list (Reg 'rax)))
-           JmpConclusion)]
-    [(Return (Prim '+ (list atm1 atm2)))
-     (list (Instr 'movq (list (select-atm atm1) (Reg 'rax)))
-           (Instr 'addq (list (select-atm atm2) (Reg 'rax)))
-           JmpConclusion)]
-    [(Return (Prim '- (list atm1 atm2)))
-     (list (Instr 'movq (list (select-atm atm1) (Reg 'rax)))
-           (Instr 'subq (list (select-atm atm2) (Reg 'rax)))
-           JmpConclusion)]
-    [(Seq stmt tail^)
-     (append (select-stmt stmt) (select-tail tail^))]
-    [_ (error "select-tail unhandled case" tail)]))
+           (Jmp 'conclusion))]
+    [(Return e)
+     (append (select-instr-assign (Reg 'rax) e)
+             (list (Jmp 'conclusion)))]
+    [_ (error "select-instr-tail unhandled case" tail)]))
 
 ;; select-instructions : Cvar -> x86var
 (define (select-instructions p)
@@ -223,7 +213,7 @@
     [(CProgram info (list (cons 'start e)))
      (X86Program info
                  (list (cons 'start
-                             (Block '() (select-tail e)))))]
+                             (Block '() (select-instr-tail e)))))]
     [_ (error "select-instructions unhandled case" p)]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
