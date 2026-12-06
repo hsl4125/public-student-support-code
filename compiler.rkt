@@ -217,6 +217,110 @@
     [_ (error "select-instructions unhandled case" p)]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Liveness Analysis
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(define (location arg)
+  (match arg
+    [(Var _)
+     (set arg)]
+    [(Reg _)
+     (set arg)]
+    [(Deref r _)
+     (set (Reg r))]
+    [_ (set)]))
+
+(define (written-location arg)
+  (match arg
+    [(Var _)
+     (set arg)]
+    [(Reg _)
+     (set arg)]
+    [_ (set)]))
+
+(define (offset-base-location arg)
+  (match arg
+    [(Deref r _)
+     (set (Reg r))]
+    [_ (set)]))
+
+(define (R instr)
+  (match instr
+    [(Instr 'addq (list src dst))
+     (set-union (location src) (location dst))]
+    [(Instr 'subq (list src dst))
+     (set-union (location src) (location dst))]
+    [(Instr 'negq (list dst))
+     (location dst)]
+    [(Instr 'movq (list src dst))
+     (set-union (location src) (offset-base-location dst))]
+    [(Instr 'pushq (list src))
+     (set-union (set (Reg 'rsp) (location src)))]
+    [(Instr 'popq (list dst))
+     (set-union (set (Reg 'rsp) (offset-base-location dst)))]
+    [(Callq _ n)
+     (define arg-passed-reg (list (Reg 'rdi) (Reg 'rsi) (Reg 'rdx) (Reg 'rcx) (Reg 'r8) (Reg 'r9)))
+     (list->set (take arg-passed-reg n))]
+    [(Retq)
+     (set (Reg 'rsp))]
+    ;;[(Jmp 'conclusion)
+    ;; (set (Reg 'rax) (Reg 'rsp))]
+    [_ (set)]))
+
+(define (W instr)
+  (match instr
+    [(Instr 'addq (list _ dst))
+     (written-location dst)]
+    [(Instr 'subq (list _ dst))
+     (written-location dst)]
+    [(Instr 'negq (list dst))
+     (written-location dst)]
+    [(Instr 'movq (list _ dst))
+     (written-location dst)]
+    [(Instr 'pushq (list _))
+     (set (Reg 'rsp))]
+    [(Instr 'popq (list dst))
+     (set-union (set (Reg 'rsp)) (written-location dst))]
+    [(Callq _ _)
+     (set (Reg 'rax) (Reg 'rcx) (Reg 'rdx) (Reg 'rsi) (Reg 'rdi) (Reg 'r8) (Reg 'r9) (Reg 'r10) (Reg 'r11))]
+    [(Retq)
+     (set (Reg 'rsp))]
+    ;;[(Jmp 'conclusion)
+    ;; (set)]
+    [_ (set)]))
+
+#|
+(define (live-after instrs)
+  (define (trans-f instr acc)
+    (cons (set-union (set-subtract (car acc) (W instr)) (R instr)) acc))
+  (foldr trans-f (list (set)) instrs)
+  )
+  |#
+
+(define (live-after instrs live-exit)
+  (define-values (_ after-sets)
+    (for/foldr ([live live-exit]
+                [after-sets '()])
+               ([instr (in-list instrs)])
+      (values (set-union (set-subtract live (W instr))
+                         (R instr))
+              (cons live after-sets))))
+  after-sets)
+
+(define (uncover-live p)
+  (match p
+    [(X86Program info (list (cons 'start (Block block-info instrs))))
+     (define conclusion-set (set (Reg 'rax) (Reg 'rsp)))
+     (define new-block-info
+       (dict-set block-info
+                 'live-after
+                 (live-after instrs conclusion-set)))
+     (X86Program info
+                 (list (cons 'start
+                             (Block new-block-info instrs))))]
+    [_ (error "uncover-live unhandled case" p)]))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Assign Homes
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -225,7 +329,7 @@
   (match p
     [(X86Program info
                  (list (cons 'start
-                             (Block '() instrs))))
+                             (Block _ instrs))))
      (define locals-types (dict-ref info 'locals-types))
      (define locals-count (dict-count locals-types))
      (define locals-stack (for/list ([x (in-dict-keys locals-types)] [i (in-range locals-count)])
@@ -320,6 +424,7 @@
     ("remove complex opera*" ,remove-complex-opera* ,interp_Lvar ,type-check-Lvar)
     ("explicate control" ,explicate-control ,interp-Cvar ,type-check-Cvar)
     ("instruction selection" ,select-instructions ,interp-pseudo-x86-0)
+    ("uncover live" ,uncover-live ,interp-x86-0)
     ("assign homes" ,assign-homes ,interp-x86-0)
     ("patch instructions" ,patch-instructions ,interp-x86-0)
     ("prelude-and-conclusion" ,prelude-and-conclusion ,interp-x86-0)
