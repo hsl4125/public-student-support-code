@@ -7,6 +7,8 @@
 (require "interp.rkt")
 (require "type-check-Lvar.rkt")
 (require "type-check-Cvar.rkt")
+(require graph)
+(require "graph-printing.rkt")
 (require "utilities.rkt")
 (provide (all-defined-out))
 
@@ -320,6 +322,58 @@
                              (Block new-block-info instrs))))]
     [_ (error "uncover-live unhandled case" p)]))
 
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Build Interference
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(define (init-vertices instrs live-after)
+  (define graph (undirected-graph '()))
+  (define (add-vertex-if-absent! vertex)
+    (unless (has-vertex? graph vertex)
+      (add-vertex! graph vertex)))
+
+  (for* ([lafter (in-list live-after)]
+         [v (in-set lafter)])
+    (add-vertex-if-absent! v))
+
+  (for ([instr (in-list instrs)])
+    (for ([v (in-set (set-union (R instr) (W instr)))])
+      (add-vertex-if-absent! v)))
+  graph)
+
+(define (build-interference-graph instrs live-after)
+  (define graph (init-vertices instrs live-after))
+  (for ([instr (in-list instrs)]
+        [lafter (in-list live-after)])
+    (match instr
+      ;; 1. If instruction Ik is a move instruction of the form movq s, d,
+      ;; then for every v ∈ Lafter (k) ,if v ̸= d and v ̸= s ,add the edge (d ,v).
+      [(Instr 'movq (list src dst))
+       (for ([v (in-set lafter)])
+         (when (and (not (equal? v src))
+                    (not (equal? v dst)))
+           (add-edge! graph dst v)))]
+      ;; 2. For any other instruction Ik, for every d ∈ W(k) and every v ∈ Lafter(k),
+      ;; if v ̸= d, add the edge (d ,v)
+      [_
+       (define w (W instr))
+       (for* ([d (in-set w)]
+              [v (in-set lafter)])
+         (when (not (equal? d v))
+           (add-edge! graph d v)))]))
+  graph)
+
+(define (build-interference p)
+  (match p
+    [(X86Program info (list (cons 'start (Block block-info instrs))))
+     (define interference-graph (build-interference-graph instrs (dict-ref block-info 'live-after)))
+     ;;(print-graph interference-graph)
+     (define new-info
+       (dict-set info 'conflicts interference-graph))
+     (X86Program new-info (list (cons 'start (Block block-info instrs))))]
+    [_ (error "build-interference unhandled case" p)]))
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Assign Homes
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -425,6 +479,7 @@
     ("explicate control" ,explicate-control ,interp-Cvar ,type-check-Cvar)
     ("instruction selection" ,select-instructions ,interp-pseudo-x86-0)
     ("uncover live" ,uncover-live ,interp-x86-0)
+    ("build interference" ,build-interference ,interp-x86-0)
     ("assign homes" ,assign-homes ,interp-x86-0)
     ("patch instructions" ,patch-instructions ,interp-x86-0)
     ("prelude-and-conclusion" ,prelude-and-conclusion ,interp-x86-0)
