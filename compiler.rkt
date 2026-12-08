@@ -499,6 +499,12 @@
                           (or (< n INT32-MIN) (> n INT32-MAX)))
               (list (Instr 'movq (list (Imm n) (Reg 'rax)))
                     (Instr op (list (Reg 'rax) (Deref 'rbp offset))))]
+             ;; safe use rax?
+             [(Instr op (list (Imm n) (Reg r)))
+              #:when (and (memq op '(addq subq))
+                          (or (< n INT32-MIN) (> n INT32-MAX)))
+              (list (Instr 'movq (list (Imm n) (Reg 'rax)))
+                    (Instr op (list (Reg 'rax) (Reg r))))]
              [_ (list instr)]))
          instrs))
 
