@@ -487,6 +487,8 @@
        (append-map
          (lambda (instr)
            (match instr
+             [(Instr 'movq (list src dst)) #:when (equal? src dst)
+              '()]
              ;; op: movq, addq, subq
              [(Instr op (list (Deref 'rbp offset1) (Deref 'rbp offset2)))
               #:when (memq op '(movq addq subq))
