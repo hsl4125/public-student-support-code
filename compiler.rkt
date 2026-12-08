@@ -9,6 +9,7 @@
 (require "type-check-Cvar.rkt")
 (require graph)
 (require "graph-printing.rkt")
+(require "priority_queue.rkt")
 (require "utilities.rkt")
 (provide (all-defined-out))
 
@@ -322,7 +323,6 @@
                              (Block new-block-info instrs))))]
     [_ (error "uncover-live unhandled case" p)]))
 
-
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Build Interference
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -375,25 +375,89 @@
     [_ (error "build-interference unhandled case" p)]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;; Assign Homes
+;; Allocate Registers
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; assign-homes : x86var -> x86var
-(define (assign-homes p)
+(define (graph-color conflicts)
+  (struct color-entry (key color adjacents) #:transparent)
+  (define (color-entry<=? a b)
+    (<= (- (set-count (color-entry-adjacents a))) (- (set-count (color-entry-adjacents b)))))
+  (define pq (make-pqueue color-entry<=?))
+  (define handles (make-hash))
+  (define (set-color! v color)
+    (define handle (hash-ref handles v))
+    (define entry (node-key handle))
+    (set-node-key!
+      handle
+      (color-entry v color (color-entry-adjacents entry))))
+
+  (define (update-adjacents! conflicts v color)
+    (for ([neighbor (in-list (get-neighbors conflicts v))])
+      (define neighbor-handle (hash-ref handles neighbor))
+      (define neighbor-entry (node-key neighbor-handle))
+      (define adjacents (color-entry-adjacents neighbor-entry))
+      (set-node-key!
+        neighbor-handle
+        (color-entry neighbor
+                     (color-entry-color neighbor-entry)
+                     (set-add adjacents color)))
+      (pqueue-decrease-key! pq neighbor-handle)))
+
+  (define (init-pq conflicts)
+    (for ([v (in-list (get-vertices conflicts))])
+      (define init-entry (color-entry v #f (set)))
+      (hash-set! handles v (pqueue-push! pq init-entry)))
+
+    (for ([v (in-list (get-vertices conflicts))] #:when (Reg? v))
+      (match-define (Reg r) v)
+      (define color (register->color r))
+      (set-color! v color)
+      (update-adjacents! conflicts v color)))
+
+  (define (calc-color adjacents)
+    (define (iter i)
+      (if (set-member? adjacents i)
+          (iter (+ 1 i))
+          i))
+    (iter 0))
+
+  (define (trans-colors c)
+    (if (< c (num-registers-for-alloc))
+        (Reg (color->register c))
+        (Deref 'rbp (* -8 (- c (sub1 (num-registers-for-alloc)))))))
+
+  (define colors (make-hash))
+  (init-pq conflicts)
+  (let loop ()
+    (unless (zero? (pqueue-count pq))
+      (define w (pqueue-pop! pq))
+      (match w
+        [(color-entry (Var x) #f adjacents)
+         (define color (calc-color adjacents))
+         (update-adjacents! conflicts (Var x) color)
+         (hash-set! colors (Var x) (trans-colors color))]
+        [_ (void)])
+      (loop)))
+  colors)
+
+;; allocate-registers : x86var -> x86var
+(define (allocate-registers p)
   (match p
     [(X86Program info
                  (list (cons 'start
                              (Block _ instrs))))
-     (define locals-types (dict-ref info 'locals-types))
-     (define locals-count (dict-count locals-types))
-     (define locals-stack (for/list ([x (in-dict-keys locals-types)] [i (in-range locals-count)])
-                            (define offset (* -8 (+ 1 i)))
-                            (cons x (Deref 'rbp offset))))
-     (define (round-up-16 n) (* 16 (ceiling (/ n 16))))
-     (define new-info (dict-set info 'stack-space (round-up-16 (* 8 locals-count))))
+     ;;(define locals-types (dict-ref info 'locals-types))
+     (define conflicts (dict-ref info 'conflicts))
+     (define colors (graph-color conflicts))
+     (define spill-slots
+       (for/fold ([slots (set)]) ([(_ loc) (in-hash colors)])
+         (if (Deref? loc)
+             (set-add slots (Deref-offset loc))
+             slots)))
+     (define stack-space (align (* 8 (set-count spill-slots)) 16))
      (define (replace-var arg)
        (match arg
-         [(Var x) (dict-ref locals-stack x)]
+         [(Var x) (dict-ref colors (Var x))]
          [_ arg]))
      (define new-instrs
        (for/list ([instr instrs])
@@ -401,10 +465,11 @@
            [(Instr name args)
             (Instr name (map replace-var args))]
            [_ instr])))
-     (X86Program new-info
+     (X86Program (dict-set info 'stack-space stack-space)
                  (list (cons 'start
                              (Block '() new-instrs))))]
-    [_ (error "assign-homes unhandled case" p)]))
+    [_ (error "allocate-registers unhandled case" p)])
+  )
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Patch Instructions
@@ -480,7 +545,7 @@
     ("instruction selection" ,select-instructions ,interp-pseudo-x86-0)
     ("uncover live" ,uncover-live ,interp-x86-0)
     ("build interference" ,build-interference ,interp-x86-0)
-    ("assign homes" ,assign-homes ,interp-x86-0)
+    ("allocate registers" ,allocate-registers ,interp-x86-0)
     ("patch instructions" ,patch-instructions ,interp-x86-0)
     ("prelude-and-conclusion" ,prelude-and-conclusion ,interp-x86-0)
     ))
