@@ -445,7 +445,7 @@
   (match p
     [(X86Program info
                  (list (cons 'start
-                             (Block _ instrs))))
+                             (Block block-info instrs))))
      ;;(define locals-types (dict-ref info 'locals-types))
      (define conflicts (dict-ref info 'conflicts))
      (define colors (graph-color conflicts))
@@ -467,7 +467,7 @@
            [_ instr])))
      (X86Program (dict-set info 'stack-space stack-space)
                  (list (cons 'start
-                             (Block '() new-instrs))))]
+                             (Block block-info new-instrs))))]
     [_ (error "allocate-registers unhandled case" p)])
   )
 
@@ -480,7 +480,7 @@
   (match p
     [(X86Program info
                  (list (cons 'start
-                             (Block '() instrs))))
+                             (Block block-info instrs))))
      (define INT32-MAX (- (expt 2 31) 1))
      (define INT32-MIN (expt -2 31))
      (define patch-all
@@ -510,7 +510,7 @@
 
      (X86Program info
                  (list (cons 'start
-                             (Block '() patch-all))))]
+                             (Block block-info patch-all))))]
     [_ (error "patch-instructions unhandled case" p)]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
