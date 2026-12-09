@@ -446,18 +446,40 @@
     [(X86Program info
                  (list (cons 'start
                              (Block block-info instrs))))
-     ;;(define locals-types (dict-ref info 'locals-types))
+     (define locals-types (dict-ref info 'locals-types))
      (define conflicts (dict-ref info 'conflicts))
      (define colors (graph-color conflicts))
-     (define spill-slots
-       (for/fold ([slots (set)]) ([(_ loc) (in-hash colors)])
-         (if (Deref? loc)
-             (set-add slots (Deref-offset loc))
-             slots)))
-     (define stack-space (align (* 8 (set-count spill-slots)) 16))
+
+     (unless (= (dict-count locals-types)
+                (dict-count colors))
+       (error "locals-types and colors have different counts"))
+
+     (define-values (spills used_callee)
+       (for/fold ([spills (set)] [used_callee (set)])
+                 ([(_ loc) (in-hash colors)])
+         (match loc
+           [(Deref _ _)
+            (values (set-add spills loc) used_callee)]
+           [(Reg r) #:when (set-member? callee-save r)
+            (values spills (set-add used_callee loc))]
+           [_ (values spills used_callee)])))
+     (define info^ (dict-set info 'used_callee (set->list used_callee)))
+
+     ;; A = align (8S + 8C) − 8C
+     (define 8S (* 8 (set-count spills)))
+     (define 8C (* 8 (set-count used_callee)))
+     (define stack-space (- (align (+ 8S 8C) 16) 8C))
+     (define new-info (dict-set info^ 'stack-space stack-space))
+
      (define (replace-var arg)
        (match arg
-         [(Var x) (dict-ref colors (Var x))]
+         [(Var x)
+          (match (dict-ref colors (Var x))
+            ;; Spill slots must sit below the saved callee-saved registers
+            ;; (they occupy -8..-8C(%rbp)), so shift the graph-color offsets
+            ;; (which start at -8) down by 8C.
+            [(Deref r n) (Deref r (- n 8C))]
+            [loc loc])]
          [_ arg]))
      (define new-instrs
        (for/list ([instr instrs])
@@ -465,7 +487,8 @@
            [(Instr name args)
             (Instr name (map replace-var args))]
            [_ instr])))
-     (X86Program (dict-set info 'stack-space stack-space)
+
+     (X86Program new-info
                  (list (cons 'start
                              (Block block-info new-instrs))))]
     [_ (error "allocate-registers unhandled case" p)])
@@ -499,12 +522,15 @@
                           (or (< n INT32-MIN) (> n INT32-MAX)))
               (list (Instr 'movq (list (Imm n) (Reg 'rax)))
                     (Instr op (list (Reg 'rax) (Deref 'rbp offset))))]
-             ;; safe use rax?
+             ;; Do not use rax as scratch: r may be %rax itself (e.g. (+ (read) big-imm)),
+             ;; which would become movq $n,%rax; addq %rax,%rax. r11 is not one of the
+             ;; allocatable registers, and the movq/addq pair is adjacent (no call),
+             ;; so r11 is safe.
              [(Instr op (list (Imm n) (Reg r)))
               #:when (and (memq op '(addq subq))
                           (or (< n INT32-MIN) (> n INT32-MAX)))
-              (list (Instr 'movq (list (Imm n) (Reg 'rax)))
-                    (Instr op (list (Reg 'rax) (Reg r))))]
+              (list (Instr 'movq (list (Imm n) (Reg 'r11)))
+                    (Instr op (list (Reg 'r11) (Reg r))))]
              [_ (list instr)]))
          instrs))
 
@@ -523,18 +549,29 @@
     [(X86Program info
                  (list (cons 'start start-block)))
      (define stack-space (dict-ref info 'stack-space))
+     (define used_callee (dict-ref info 'used_callee))
+
+     (define save-callee
+       (map (lambda (reg) (Instr 'pushq (list reg)))
+            used_callee))
+     (define restore-callee
+       (map (lambda (reg) (Instr 'popq (list reg)))
+            (reverse used_callee)))
+
      (define prelude
        (Block '()
-              (list (Instr 'pushq (list (Reg 'rbp)))
-                    (Instr 'movq (list (Reg 'rsp) (Reg 'rbp)))
-                    (Instr 'subq (list (Imm stack-space) (Reg 'rsp)))
-                    (Jmp 'start))))
+              (append (list (Instr 'pushq (list (Reg 'rbp)))
+                            (Instr 'movq (list (Reg 'rsp) (Reg 'rbp))))
+                      save-callee
+                      (list (Instr 'subq (list (Imm stack-space) (Reg 'rsp)))
+                            (Jmp 'start)))))
      (define conclusion
        (Block '()
-              (list (Instr 'addq (list (Imm stack-space) (Reg 'rsp)))
-                    (Instr 'popq (list (Reg 'rbp)))
-                    (Retq)
-                    )))
+              (append (list (Instr 'addq (list (Imm stack-space) (Reg 'rsp))))
+                      restore-callee
+                      (list (Instr 'popq (list (Reg 'rbp)))
+                            (Retq)
+                            ))))
      (X86Program info
                  (list (cons 'start start-block)
                        (cons 'main prelude)
