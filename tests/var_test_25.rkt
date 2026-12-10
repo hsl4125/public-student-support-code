@@ -1,0 +1,6 @@
+(let ([p0 (read)])
+  (let ([p1 (read)])
+    (let ([x (read)])
+      (let ([t (+ p0 p1)])
+        (let ([y x])
+          (+ y t))))))
