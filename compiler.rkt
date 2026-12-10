@@ -474,6 +474,12 @@
   (define (adjacents-of v)
     (hash-ref adjacents v (set)))
 
+  (define (bucket-add! v s)
+    (vector-set! buckets s (cons v (vector-ref buckets s)))
+    (hash-set! sat v s)
+    (when (> s max-sat)
+      (set! max-sat s)))
+
   (define (bucket-remove! v s)
     (define bucket (vector-ref buckets s))
     (vector-set! buckets s
@@ -484,12 +490,6 @@
                    (null? (vector-ref buckets max-sat)))
           (set! max-sat (sub1 max-sat))
           (loop)))))
-
-  (define (bucket-add! v s)
-    (vector-set! buckets s (cons v (vector-ref buckets s)))
-    (hash-set! sat v s)
-    (when (> s max-sat)
-      (set! max-sat s)))
 
   ;; A colored neighbor contributes a color to v's adjacents set, so v
   ;; moves up exactly one bucket.  Callers must check first that the color
@@ -574,17 +574,49 @@
       (define color (hash-ref assigned u))
       (if (set-member? (adjacents-of v) color) 0 1)))
 
+  ;; choose-best : (listof vertex) -> vertex
+  ;;
+  ;; Pick the next vertex to color among `candidates`, all of which share
+  ;; the highest saturation: the bucket structure already enforces "most
+  ;; saturated first", so this function only breaks the remaining ties.
+  ;;
+  ;; Every candidate is scored by the lexicographic triple
+  ;;
+  ;;   (preferred? v, move-degree v, -vertex-index v)
+  ;;
+  ;; where
+  ;;   1. preferred?     -- v can immediately take a color that an already
+  ;;      colored move-related variable uses.  Such a move becomes a
+  ;;      trivial (eventually deleted) movq, so these candidates go first.
+  ;;      calc-color enforces register-over-stack when computing the color,
+  ;;      so a move color is only "preferred" when taking it is legal.
+  ;;   2. move-degree    -- among equally preferred candidates, the one with
+  ;;      the largest number of still-free move-related colors has the best
+  ;;      chance to coalesce later, so it wins.
+  ;;   3. -vertex-index  -- deterministic tie-break (the book breaks such
+  ;;      ties randomly); earlier vertices in get-vertices order win.
+  ;;
+  ;; The fold is a plain argmax: it starts from the first candidate and
+  ;; replaces it only when the key is *strictly* larger, so equal keys keep
+  ;; the earlier candidate.  Cost per call is
+  ;; O(|candidates| * (degree + |move colors|)).
   (define (choose-best candidates)
+    ;; Score vector of v; compared lexicographically by key>? below.
     (define (key v)
       (vector (if (preferred? v) 1 0)
               (move-degree v)
               (- (hash-ref vertex-index v))))
+    ;; Strict lexicographic > on score vectors: for/or walks the components
+    ;; and the first differing one decides; #f means "equal so far, keep
+    ;; looking".  A missing component would end the walk, but all keys have
+    ;; exactly three entries.
     (define (key>? a b)
       (for/or ([x (in-vector a)]
                [y (in-vector b)])
         (cond [(> x y) #t]
               [(< x y) #f]
               [else #f])))
+    ;; argmax over the candidate list, first candidate on ties.
     (for/fold ([best (car candidates)]) ([v (in-list (cdr candidates))])
       (if (key>? (key v) (key best))
           v
@@ -610,13 +642,13 @@
   ;; the newly colored vertex.  The loop ends when every vertex, reserved
   ;; registers included, has an entry in assigned.
   (let loop ()
-    (unless (= (hash-count assigned) n)
+    (when (< (hash-count assigned) n)
       (define candidates (vector-ref buckets max-sat))
       (define chosen (choose-best candidates))
       (color-vertex! chosen (calc-color chosen))
       (loop)))
   (for/hash ([(v c) (in-hash assigned)]
-             #:unless (Reg? v))
+             #:when (Var? v))
     (values v (trans-colors c))))
 
 ;; allocate-registers : x86var -> x86var
