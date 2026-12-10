@@ -9,7 +9,6 @@
 (require "type-check-Cvar.rkt")
 (require graph)
 (require "graph-printing.rkt")
-(require "priority_queue.rkt")
 (require "utilities.rkt")
 (provide (all-defined-out))
 
@@ -378,67 +377,247 @@
 ;; Allocate Registers
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(define (graph-color conflicts)
-  (struct color-entry (key color adjacents) #:transparent)
-  (define (color-entry<=? a b)
-    (<= (- (set-count (color-entry-adjacents a))) (- (set-count (color-entry-adjacents b)))))
-  (define pq (make-pqueue color-entry<=?))
-  (define handles (make-hash))
-  (define (set-color! v color)
-    (define handle (hash-ref handles v))
-    (define entry (node-key handle))
-    (set-node-key!
-      handle
-      (color-entry v color (color-entry-adjacents entry))))
+;; Allocation with move biasing (book section 3.7).
+;;
+;; Pseudocode:
+;;   1. build the move graph: a vertex for every variable and allocatable
+;;      register, and an edge for every movq that relates two of them.
+;;   2. bucket every vertex by saturation, starting in bucket 0; pre-color
+;;      the reserved registers, which raises the saturation of their
+;;      uncolored neighbors.
+;;   3. repeat until every vertex is colored:
+;;        take the vertices of the highest non-empty saturation bucket;
+;;        choose the candidate that can take a free color matching a
+;;        move-related variable (break ties by move degree, then by order);
+;;        choose its color: the smallest free register color that matches a
+;;        move-related variable, otherwise the smallest free register color;
+;;        only when no register color is free, do the same for stack slots;
+;;        record the color and raise the saturation of the uncolored
+;;        neighbors.
+;;   4. translate the numeric colors to locations.
+(define (build-move-graph instrs)
+  (define graph (undirected-graph '()))
+  (define (move-vertex? x)
+    (match x
+      [(Var _) #t]
+      ;; A reserved register (negative color) can never receive an
+      ;; allocatable color, so there is no point in tracking it.
+      [(Reg r) (>= (register->color r) 0)]
+      [_ #f]))
+  (for ([instr (in-list instrs)])
+    (match instr
+      [(Instr 'movq (list src dst))
+       (when (and (move-vertex? src)
+                  (move-vertex? dst)
+                  (not (equal? src dst)))
+         (add-vertex! graph src)
+         (add-vertex! graph dst)
+         (add-edge! graph src dst))]
+      [_ (void)]))
+  graph)
 
-  (define (update-adjacents! conflicts v color)
-    (for ([neighbor (in-list (get-neighbors conflicts v))])
-      (define neighbor-handle (hash-ref handles neighbor))
-      (define neighbor-entry (node-key neighbor-handle))
-      (define adjacents (color-entry-adjacents neighbor-entry))
-      (set-node-key!
-        neighbor-handle
-        (color-entry neighbor
-                     (color-entry-color neighbor-entry)
-                     (set-add adjacents color)))
-      (pqueue-decrease-key! pq neighbor-handle)))
+(define (graph-color conflicts move-graph)
+  ;; assigned : vertex -> integer color chosen so far (negative for
+  ;; reserved registers); used to look up move-related colors while the
+  ;; pass is still running.
+  (define assigned (make-hash))
+  (define vertices (get-vertices conflicts))
+  (define move-vertices (get-vertices move-graph))
+  (define k (num-registers-for-alloc))
+  (define n (length vertices))
+  ;; vertex-index : deterministic tie-break between equally good vertices.
+  (define vertex-index
+    (for/hash ([v (in-list vertices)]
+               [i (in-naturals)])
+      (values v i)))
+  ;; adjacents : vertex -> set of colors used by its colored neighbors.
+  (define adjacents (make-hash))
+  ;; sat : vertex -> saturation, the size of its adjacents set.
+  (define sat (make-hash))
+  ;; ---------------------------------------------------------------------
+  ;; Saturation-bucket priority structure.
+  ;;
+  ;; The saturation of an uncolored vertex is the number of *distinct*
+  ;; colors already used by its colored neighbors.  Colors, not neighbors:
+  ;; several neighbors can share one color (e.g. a common stack slot), and
+  ;; such a color must be counted once.  A vertex of degree d has saturation
+  ;; in [0, d], and since d <= n-1 all saturations fit in the vector below.
+  ;;
+  ;;   buckets[s] = list of still-uncolored vertices with saturation s
+  ;;   max-sat    = largest s whose bucket is non-empty
+  ;;
+  ;; The order inside a bucket is irrelevant: choose-best looks at the whole
+  ;; top bucket and picks the most move-preferred candidate.
+  ;;
+  ;; Operations:
+  ;;   bucket-add!  v s   : cons v onto buckets[s], set sat[v] = s, raise
+  ;;                        max-sat when s exceeds it.  O(1).
+  ;;   bucket-remove! v s : filter v out of buckets[s]; if that emptied the
+  ;;                        top bucket, walk max-sat down to the next
+  ;;                        non-empty one.  O(size of the bucket), and the
+  ;;                        downward walk is amortized linear because max-sat
+  ;;                        rises by at most one per bucket-add!.
+  ;;   bump-saturation! v : bucket-remove! v from sat[v] and bucket-add! it
+  ;;                        at sat[v]+1.  Called only when v gains a new
+  ;;                        color (repeated colors do not move it).
+  ;;
+  ;; Life cycle of a vertex: initialized in bucket 0; bumped once per new
+  ;; color appearing among its colored neighbors; deleted from the buckets
+  ;; by color-vertex! when it gets colored.  Pre-colored reserved registers
+  ;; are only transient bucket-0 members: they are removed immediately after
+  ;; initialization by color-vertex!, which also raises the saturation of
+  ;; their neighbors.
+  ;; ---------------------------------------------------------------------
+  (define buckets (make-vector (add1 n) '()))
+  (define max-sat 0)
 
-  (define (init-pq conflicts)
-    (for ([v (in-list (get-vertices conflicts))])
-      (define init-entry (color-entry v #f (set)))
-      (hash-set! handles v (pqueue-push! pq init-entry)))
+  (define (adjacents-of v)
+    (hash-ref adjacents v (set)))
 
-    (for ([v (in-list (get-vertices conflicts))] #:when (Reg? v))
-      (match-define (Reg r) v)
-      (define color (register->color r))
-      (set-color! v color)
-      (update-adjacents! conflicts v color)))
+  (define (bucket-remove! v s)
+    (define bucket (vector-ref buckets s))
+    (vector-set! buckets s
+                 (filter (lambda (u) (not (equal? u v))) bucket))
+    (when (and (= s max-sat) (null? (vector-ref buckets s)))
+      (let loop ()
+        (when (and (> max-sat 0)
+                   (null? (vector-ref buckets max-sat)))
+          (set! max-sat (sub1 max-sat))
+          (loop)))))
 
-  (define (calc-color adjacents)
-    (define (iter i)
-      (if (set-member? adjacents i)
-          (iter (+ 1 i))
-          i))
-    (iter 0))
+  (define (bucket-add! v s)
+    (vector-set! buckets s (cons v (vector-ref buckets s)))
+    (hash-set! sat v s)
+    (when (> s max-sat)
+      (set! max-sat s)))
+
+  ;; A colored neighbor contributes a color to v's adjacents set, so v
+  ;; moves up exactly one bucket.  Callers must check first that the color
+  ;; is really new for v; otherwise the count would drift above the true
+  ;; saturation and the bucket order would no longer be "most constrained
+  ;; first".
+  (define (bump-saturation! v)
+    (define old (hash-ref sat v 0))
+    (bucket-remove! v old)
+    (bucket-add! v (add1 old)))
+
+  ;; Color v: raise the saturation of its still-uncolored neighbors (each
+  ;; one may move up one bucket), then delete v itself from the bucket
+  ;; structure and remember its color.  Coloring a vertex never adds it
+  ;; back to the buckets, so buckets only ever shrink towards the end of
+  ;; the run.
+  (define (color-vertex! v color)
+    (define old-sat (hash-ref sat v 0))
+    (for ([u (in-list (get-neighbors conflicts v))])
+      (unless (or (equal? u v) (hash-has-key? assigned u))
+        ;; Only a *new* color entry expands u's adjacency set; two colored
+        ;; neighbors can share one color (e.g. a common stack slot), and
+        ;; saturation counts distinct colors, not colored neighbors.
+        (define a (adjacents-of u))
+        (unless (set-member? a color)
+          (hash-set! adjacents u (set-add a color))
+          (bump-saturation! u))))
+    (bucket-remove! v old-sat)
+    (hash-remove! sat v)
+    (hash-set! assigned v color))
+
+  ;; smallest free color in [lo, hi), or #f when the range is exhausted.
+  (define (smallest-free adjacents lo hi)
+    (let loop ([c lo])
+      (cond [(>= c hi) #f]
+            [(set-member? adjacents c) (loop (+ c 1))]
+            [else c])))
+
+  ;; Move-graph neighbors of v; vertices that take part in no movq are not
+  ;; members of the move graph, so they simply have no move-related colors.
+  (define (move-neighbors v)
+    (if (member v move-vertices)
+        (get-neighbors move-graph v)
+        '()))
+
+  ;; Colors of the move-related variables that are already colored.
+  (define (move-colors v)
+    (for/set ([u (in-list (move-neighbors v))]
+              #:when (hash-has-key? assigned u))
+      (hash-ref assigned u)))
+
+  ;; Choose the color of v.  Prefer the color of a move-related variable
+  ;; when it is still free for v.  Registers always win over stack slots:
+  ;; stack colors are considered only when every register color is taken.
+  (define (calc-color v)
+    (define adj (adjacents-of v))
+    (define moves (move-colors v))
+    (define (free-move-color lo hi)
+      (for/first ([c (in-set moves)]
+                  #:when (and (>= c lo)
+                              (< c hi)
+                              (not (set-member? adj c))))
+        c))
+    (cond
+      [(smallest-free adj 0 k)
+       (or (free-move-color 0 k)
+           (smallest-free adj 0 k))]
+      [else
+       (or (free-move-color k (+ k n))
+           (smallest-free adj k (+ k n)))]))
+
+  ;; Can v take a move-related color right now?
+  (define (preferred? v)
+    (define color (calc-color v))
+    (and color (set-member? (move-colors v) color)))
+
+  ;; Number of already-colored move-related variables whose color is free
+  ;; for v; a stronger preference wins when several candidates qualify.
+  (define (move-degree v)
+    (for/sum ([u (in-list (move-neighbors v))]
+              #:when (hash-has-key? assigned u))
+      (define color (hash-ref assigned u))
+      (if (set-member? (adjacents-of v) color) 0 1)))
+
+  (define (choose-best candidates)
+    (define (key v)
+      (vector (if (preferred? v) 1 0)
+              (move-degree v)
+              (- (hash-ref vertex-index v))))
+    (define (key>? a b)
+      (for/or ([x (in-vector a)]
+               [y (in-vector b)])
+        (cond [(> x y) #t]
+              [(< x y) #f]
+              [else #f])))
+    (for/fold ([best (car candidates)]) ([v (in-list (cdr candidates))])
+      (if (key>? (key v) (key best))
+          v
+          best)))
 
   (define (trans-colors c)
     (if (< c (num-registers-for-alloc))
         (Reg (color->register c))
         (Deref 'rbp (* -8 (- c (sub1 (num-registers-for-alloc)))))))
 
-  (define colors (make-hash))
-  (init-pq conflicts)
+  ;; Initialize the buckets and pre-color the reserved registers; this
+  ;; raises the saturation of their uncolored neighbors.
+  (for ([v (in-list vertices)])
+    (bucket-add! v 0))
+  (for ([v (in-list vertices)] #:when (Reg? v))
+    (match-define (Reg r) v)
+    (color-vertex! v (register->color r)))
+
+  ;; Color vertices in order of decreasing saturation.  Each round takes
+  ;; the whole top bucket (the vertices sharing the highest saturation),
+  ;; lets choose-best pick one of them, and colors it; the others stay in
+  ;; the bucket and are reconsidered after their saturation is refreshed by
+  ;; the newly colored vertex.  The loop ends when every vertex, reserved
+  ;; registers included, has an entry in assigned.
   (let loop ()
-    (unless (zero? (pqueue-count pq))
-      (define w (pqueue-pop! pq))
-      (match w
-        [(color-entry (Var x) #f adjacents)
-         (define color (calc-color adjacents))
-         (update-adjacents! conflicts (Var x) color)
-         (hash-set! colors (Var x) (trans-colors color))]
-        [_ (void)])
+    (unless (= (hash-count assigned) n)
+      (define candidates (vector-ref buckets max-sat))
+      (define chosen (choose-best candidates))
+      (color-vertex! chosen (calc-color chosen))
       (loop)))
-  colors)
+  (for/hash ([(v c) (in-hash assigned)]
+             #:unless (Reg? v))
+    (values v (trans-colors c))))
 
 ;; allocate-registers : x86var -> x86var
 (define (allocate-registers p)
@@ -448,7 +627,8 @@
                              (Block block-info instrs))))
      (define locals-types (dict-ref info 'locals-types))
      (define conflicts (dict-ref info 'conflicts))
-     (define colors (graph-color conflicts))
+     (define move-graph (build-move-graph instrs))
+     (define colors (graph-color conflicts move-graph))
 
      (unless (= (dict-count locals-types)
                 (dict-count colors))
