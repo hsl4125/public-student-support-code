@@ -2,10 +2,10 @@
 (require racket/set racket/stream)
 (require racket/fixnum)
 (require "interp-Lint.rkt")
-(require "interp-Lvar.rkt")
+(require "interp-Lif.rkt")
 (require "interp-Cvar.rkt")
 (require "interp.rkt")
-(require "type-check-Lvar.rkt")
+(require "type-check-Lif.rkt")
 (require "type-check-Cvar.rkt")
 (require graph)
 (require "graph-printing.rkt")
@@ -56,6 +56,33 @@
     [(Program info e) (Program info (pe-exp e))]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; shrink
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(define (shrink-exp e)
+  (match e
+    [(Var x) (Var x)]
+    [(Int n) (Int n)]
+    [(Bool b) (Bool b)]
+    [(Let x rhs body)
+     (Let x (shrink-exp rhs) (shrink-exp body))]
+    [(If cnd thn els)
+     (If (shrink-exp cnd) (shrink-exp thn) (shrink-exp els))]
+    [(Prim 'and (list e1 e2))
+     (If (shrink-exp e1) (shrink-exp e2) (Bool #f))]
+    [(Prim 'or (list e1 e2))
+     (If (shrink-exp e1) (Bool #t) (shrink-exp e2))]
+    [(Prim op es)
+     (Prim op (map shrink-exp es))]
+    [_ (error "shrink-exp unhandled case" e)]))
+
+;; uniquify : Lif -> Lif
+(define (shrink p)
+  (match p
+    [(Program info e) (Program info (shrink-exp e))]
+    [_ (error "shrink-exp unhandled case" p)]))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Uniquify
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -72,7 +99,7 @@
       [(Prim op es)
        (Prim op (for/list ([e es]) ((uniquify-exp env) e)))])))
 
-;; uniquify : Lvar -> Lvar
+;; uniquify : Lif -> Lif
 (define (uniquify p)
   (match p
     [(Program info e) (Program info ((uniquify-exp '()) e))]
@@ -796,13 +823,14 @@
 (define compiler-passes
   `(
     ;; Uncomment the following passes as you finish them.
-    ("uniquify" ,uniquify ,interp_Lvar ,type-check-Lvar)
-    ("remove complex opera*" ,remove-complex-opera* ,interp_Lvar ,type-check-Lvar)
-    ("explicate control" ,explicate-control ,interp-Cvar ,type-check-Cvar)
-    ("instruction selection" ,select-instructions ,interp-pseudo-x86-0)
-    ("uncover live" ,uncover-live ,interp-x86-0)
-    ("build interference" ,build-interference ,interp-x86-0)
-    ("allocate registers" ,allocate-registers ,interp-x86-0)
-    ("patch instructions" ,patch-instructions ,interp-x86-0)
-    ("prelude-and-conclusion" ,prelude-and-conclusion ,interp-x86-0)
+    ("shrink" ,shrink ,interp-Lif ,type-check-Lif)
+    ;;("uniquify" ,uniquify ,interp-Lif ,type-check-Lif)
+    ;;("remove complex opera*" ,remove-complex-opera* ,interp_Lvar ,type-check-Lvar)
+    ;;("explicate control" ,explicate-control ,interp-Cvar ,type-check-Cvar)
+    ;;("instruction selection" ,select-instructions ,interp-pseudo-x86-0)
+    ;;("uncover live" ,uncover-live ,interp-x86-0)
+    ;;("build interference" ,build-interference ,interp-x86-0)
+    ;;("allocate registers" ,allocate-registers ,interp-x86-0)
+    ;;("patch instructions" ,patch-instructions ,interp-x86-0)
+    ;;("prelude-and-conclusion" ,prelude-and-conclusion ,interp-x86-0)
     ))
