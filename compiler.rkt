@@ -119,6 +119,7 @@
   (match e
     [(Var x) (values (Var x) '())]
     [(Int n) (values (Int n) '())]
+    [(Bool b) (values (Bool b) '())]
     [(Prim 'read '()) (values (Var new-tmp) (list (cons new-tmp (Prim 'read '()))))]
     [(Let x rhs body)
      (define new-rhs (rco-exp rhs))
@@ -132,7 +133,10 @@
          (values (append atoms (list atom))
                  (append bindings e-bindings))))
      (values (Var new-tmp) (append bindings (list (cons new-tmp (Prim op atoms)))))]
-    )
+    [(If cnd thn els)
+     (values (Var new-tmp)
+             (list (cons new-tmp (If (rco-exp cnd) (rco-exp thn) (rco-exp els)))))]
+    [_ (error "rco-atom unhandled case" e)])
   )
 
 ;; rco-exp : exp -> exp
@@ -140,6 +144,7 @@
   (match e
     [(Var x) (Var x)]
     [(Int n) (Int n)]
+    [(Bool b) (Bool b)]
     [(Prim 'read '()) (Prim 'read '())]
     [(Prim op es)
      (define-values (atoms bindings)
@@ -155,9 +160,12 @@
               bindings))
      (make-lets bindings (Prim op atoms))]
     [(Let x rhs body)
-     (Let x (rco-exp rhs) (rco-exp body))]))
+     (Let x (rco-exp rhs) (rco-exp body))]
+    [(If cnd thn els)
+     (If (rco-exp cnd) (rco-exp thn) (rco-exp els))]
+    [_ (error "rco-exp unhandled case" e)]))
 
-;; remove-complex-opera* : Lvar -> Lvar^mon
+;; remove-complex-opera* : Lif -> Lif^mon
 (define (remove-complex-opera* p)
   (match p
     [(Program info e) (Program info (rco-exp e))]
@@ -829,7 +837,7 @@
     ;; Uncomment the following passes as you finish them.
     ("shrink" ,shrink ,interp-Lif ,type-check-Lif)
     ("uniquify" ,uniquify ,interp-Lif ,type-check-Lif)
-    ;;("remove complex opera*" ,remove-complex-opera* ,interp_Lvar ,type-check-Lvar)
+    ("remove complex opera*" ,remove-complex-opera* ,interp-Lif ,type-check-Lif)
     ;;("explicate control" ,explicate-control ,interp-Cvar ,type-check-Cvar)
     ;;("instruction selection" ,select-instructions ,interp-pseudo-x86-0)
     ;;("uncover live" ,uncover-live ,interp-x86-0)
