@@ -3,10 +3,10 @@
 (require racket/fixnum)
 (require "interp-Lint.rkt")
 (require "interp-Lif.rkt")
-(require "interp-Cvar.rkt")
+(require "interp-Cif.rkt")
 (require "interp.rkt")
 (require "type-check-Lif.rkt")
-(require "type-check-Cvar.rkt")
+(require "type-check-Cif.rkt")
 (require graph)
 (require "graph-printing.rkt")
 (require "utilities.rkt")
@@ -175,23 +175,64 @@
 ;; Explicate Control
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(define (explicate-tail e)
-  (match e
+(define (explicate-pred cnd thn els)
+  (match cnd
+    [(Var x)
+     (IfStmt (Prim 'eq? (list (Var x) (Bool #t)))
+             (create-block thn) (create-block els))]
     [(Let x rhs body)
-     (explicate-assign rhs x (explicate-tail body))]
-    [_ (Return e)]))
+     (explicate-assign rhs x
+                       (create-block
+                         (explicate-pred body thn els)))]
+    [(Prim 'not (list e))
+     (explicate-pred e els thn)]
+    [(Prim op es) #:when (memq op '(eq? <= < > >=))
+     (IfStmt (Prim op es) (create-block thn)
+             (create-block els))]
+    [(Bool b) (if b thn els)]
+    [(If cnd^ thn^ els^)
+     (define thn-goto (create-block thn))
+     (define els-goto (create-block els))
+     (explicate-pred cnd^
+                     (explicate-pred thn^ thn-goto els-goto)
+                     (explicate-pred els^ thn-goto els-goto))]
+    [_ (error "explicate-pred unhandled case" cnd)]))
 
 (define (explicate-assign e x cont)
   (match e
     [(Let y rhs body)
      (explicate-assign rhs y (explicate-assign body x cont))]
+    [(If cnd thn els)
+     (define join (create-block cont))
+     (explicate-pred cnd
+                     (explicate-assign thn x join)
+                     (explicate-assign els x join))]
     [_ (Seq (Assign (Var x) e) cont)]))
 
-;; explicate-control : Lvar^mon -> Cvar
+(define (explicate-tail e)
+  (match e
+    [(Let x rhs body)
+     (explicate-assign rhs x (explicate-tail body))]
+    [(If cnd thn els)
+     (explicate-pred cnd (explicate-tail thn) (explicate-tail els))]
+    [_ (Return e)]))
+
+(define basic-blocks '())
+(define (create-block tail)
+  (match tail
+    [(Goto label) (Goto label)]
+    [_
+     (let ([label (gensym 'block)])
+       (set! basic-blocks (cons (cons label tail) basic-blocks))
+       (Goto label))]))
+
+;; explicate-control : Lif^mon -> Cif
 (define (explicate-control p)
   (match p
-    [(Program info e) (CProgram info
-                                (list (cons 'start (explicate-tail e))))]
+    [(Program info e)
+     (set! basic-blocks '())
+     (define start (explicate-tail e))
+     (CProgram info (cons (cons 'start start) basic-blocks))]
     [_ (error "explicate-control unhandled case" p)]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -838,7 +879,7 @@
     ("shrink" ,shrink ,interp-Lif ,type-check-Lif)
     ("uniquify" ,uniquify ,interp-Lif ,type-check-Lif)
     ("remove complex opera*" ,remove-complex-opera* ,interp-Lif ,type-check-Lif)
-    ;;("explicate control" ,explicate-control ,interp-Cvar ,type-check-Cvar)
+    ("explicate control" ,explicate-control ,interp-Cif ,type-check-Cif)
     ;;("instruction selection" ,select-instructions ,interp-pseudo-x86-0)
     ;;("uncover live" ,uncover-live ,interp-x86-0)
     ;;("build interference" ,build-interference ,interp-x86-0)
