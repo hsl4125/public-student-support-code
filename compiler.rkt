@@ -92,12 +92,16 @@
       [(Var x)
        (Var (dict-ref env x))]
       [(Int n) (Int n)]
+      [(Bool b) (Bool b)]
       [(Let x exp body)
        (let* ([new-x (gensym x)]
               [new-env (dict-set env x new-x)])
          (Let new-x ((uniquify-exp env) exp) ((uniquify-exp new-env) body)))]
       [(Prim op es)
-       (Prim op (for/list ([e es]) ((uniquify-exp env) e)))])))
+       (Prim op (for/list ([e es]) ((uniquify-exp env) e)))]
+      [(If cnd thn els)
+       (If ((uniquify-exp env) cnd) ((uniquify-exp env) thn) ((uniquify-exp env) els))]
+      [_ (error "uniquify-exp unhandled case" e)])))
 
 ;; uniquify : Lif -> Lif
 (define (uniquify p)
@@ -824,7 +828,7 @@
   `(
     ;; Uncomment the following passes as you finish them.
     ("shrink" ,shrink ,interp-Lif ,type-check-Lif)
-    ;;("uniquify" ,uniquify ,interp-Lif ,type-check-Lif)
+    ("uniquify" ,uniquify ,interp-Lif ,type-check-Lif)
     ;;("remove complex opera*" ,remove-complex-opera* ,interp_Lvar ,type-check-Lvar)
     ;;("explicate control" ,explicate-control ,interp-Cvar ,type-check-Cvar)
     ;;("instruction selection" ,select-instructions ,interp-pseudo-x86-0)
