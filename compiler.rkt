@@ -1,7 +1,6 @@
 #lang racket
 (require racket/set racket/stream)
 (require racket/fixnum)
-(require "interp-Lint.rkt")
 (require "interp-Lif.rkt")
 (require "interp-Cif.rkt")
 (require "interp.rkt")
@@ -245,13 +244,27 @@
      (Imm n)]
     [(Var x)
      (Var x)]
+    [(Bool #t)
+     (Imm 1)]
+    [(Bool #f)
+     (Imm 0)]
     [_ (error "select-atm unhandled case" atm)]))
+
+(define (cc cmp)
+  (match cmp
+    ['eq? 'e]
+    ['< 'l]
+    ['<= 'le]
+    ['> 'g]
+    ['>= 'ge]))
 
 (define (select-instr-assign lhs rhs)
   (match rhs
     [(Int _)
      (list (Instr 'movq (list (select-instr-atm rhs) lhs)))]
     [(Var _)
+     (list (Instr 'movq (list (select-instr-atm rhs) lhs)))]
+    [(Bool _)
      (list (Instr 'movq (list (select-instr-atm rhs) lhs)))]
     [(Prim 'read '())
      (list (Callq 'read_int 0)
@@ -265,6 +278,14 @@
     [(Prim '- (list atm1 atm2))
      (list (Instr 'movq (list (select-instr-atm atm1) lhs))
            (Instr 'subq (list (select-instr-atm atm2) lhs)))]
+    [(Prim 'not (list atm))
+     (list (Instr 'movq (list (select-instr-atm atm) lhs))
+           (Instr 'xorq (list (Imm 1) lhs)))]
+    [(Prim cmp (list atm1 atm2))
+     #:when (memq cmp '(eq? <= < > >=))
+     (list (Instr 'cmpq (list (select-instr-atm atm2) (select-instr-atm atm1)))
+           (Instr 'set (list (cc cmp) (Reg 'al)))
+           (Instr 'movzbq (list (Reg 'al) lhs)))]
     [_ (error "select-instr-assign" rhs)]))
 
 (define (select-instr-stmt stmt)
@@ -273,6 +294,8 @@
      (list (Instr 'addq (list (select-instr-atm atm1) (Var lhs))))]
     [(Assign (Var lhs) (Prim '+ (list (Var x1) atm2))) #:when (equal? lhs x1)
      (list (Instr 'addq (list (select-instr-atm atm2) (Var lhs))))]
+    [(Assign (Var lhs) (Prim 'not (list (Var x)))) #:when (equal? lhs x)
+     (list (Instr 'xorq (list (Imm 1) (Var lhs))))]
     [(Assign lhs rhs)
      (select-instr-assign lhs rhs)]
     [_ (error "select-instr-stmt" stmt)]))
@@ -287,15 +310,24 @@
     [(Return e)
      (append (select-instr-assign (Reg 'rax) e)
              (list (Jmp 'conclusion)))]
+    [(Goto label)
+     (list (Jmp label))]
+    [(IfStmt (Prim cmp (list atm1 atm2)) (Goto label1) (Goto label2))
+     #:when (memq cmp '(eq? <= < > >=))
+     (list (Instr 'cmpq (list (select-instr-atm atm2) (select-instr-atm atm1)))
+           (JmpIf (cc cmp) label1)
+           (Jmp label2))]
     [_ (error "select-instr-tail unhandled case" tail)]))
 
-;; select-instructions : Cvar -> x86var
+;; select-instructions : Cif -> x86var^if
 (define (select-instructions p)
   (match p
-    [(CProgram info (list (cons 'start e)))
+    [(CProgram info blocks)
+     (define new-blocks
+       (for/list ([(block-name e) (in-dict blocks)])
+         (cons block-name (Block '() (select-instr-tail e)))))
      (X86Program info
-                 (list (cons 'start
-                             (Block '() (select-instr-tail e)))))]
+                 new-blocks)]
     [_ (error "select-instructions unhandled case" p)]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -880,7 +912,7 @@
     ("uniquify" ,uniquify ,interp-Lif ,type-check-Lif)
     ("remove complex opera*" ,remove-complex-opera* ,interp-Lif ,type-check-Lif)
     ("explicate control" ,explicate-control ,interp-Cif ,type-check-Cif)
-    ;;("instruction selection" ,select-instructions ,interp-pseudo-x86-0)
+    ("instruction selection" ,select-instructions ,interp-pseudo-x86-1)
     ;;("uncover live" ,uncover-live ,interp-x86-0)
     ;;("build interference" ,build-interference ,interp-x86-0)
     ;;("allocate registers" ,allocate-registers ,interp-x86-0)
