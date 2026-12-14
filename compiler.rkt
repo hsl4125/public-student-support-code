@@ -8,6 +8,7 @@
 (require "type-check-Cif.rkt")
 (require graph)
 (require "graph-printing.rkt")
+(require "multigraph.rkt")
 (require "utilities.rkt")
 (provide (all-defined-out))
 
@@ -377,8 +378,14 @@
      (list->set (take arg-passed-reg n))]
     [(Retq)
      (set (Reg 'rsp))]
-    ;;[(Jmp 'conclusion)
-    ;; (set (Reg 'rax) (Reg 'rsp))]
+    [(Instr 'xorq (list src dst))
+     (set-union (location src) (location dst))]
+    [(Instr 'cmpq (list dst src))
+     (set-union (location src) (location dst))]
+    [(Instr 'set (list cc _)) #:when (memq cc '(eq? e ne l le g ge))
+     (set)]
+    [(Instr 'movzbq (list src dst))
+     (set-union (location src) (offset-base-location dst))]
     [_ (set)]))
 
 (define (W instr)
@@ -399,39 +406,90 @@
      (set (Reg 'rax) (Reg 'rcx) (Reg 'rdx) (Reg 'rsi) (Reg 'rdi) (Reg 'r8) (Reg 'r9) (Reg 'r10) (Reg 'r11))]
     [(Retq)
      (set (Reg 'rsp))]
-    ;;[(Jmp 'conclusion)
-    ;; (set)]
+    [(Instr 'xorq (list _ dst))
+     (written-location dst)]
+    [(Instr 'cmpq (list _ _))
+     (set)]
+    [(Instr 'set (list cc dst)) #:when (memq cc '(eq? e ne l le g ge))
+     (written-location dst)]
+    [(Instr 'movzbq (list _ dst))
+     (written-location dst)]
     [_ (set)]))
 
-#|
-(define (live-after instrs)
-  (define (trans-f instr acc)
-    (cons (set-union (set-subtract (car acc) (W instr)) (R instr)) acc))
-  (foldr trans-f (list (set)) instrs)
-  )
-  |#
+(define (build-cfg blocks)
+  (define cfg (make-multigraph '()))
 
-(define (live-after instrs live-exit)
-  (define-values (_ after-sets)
+  (add-vertex! cfg 'conclusion)
+  (for ([(label _) (in-dict blocks)])
+    (add-vertex! cfg label)
+    )
+
+  (for ([(label block) (in-dict blocks)])
+    (for ([instr (in-list (Block-instr* block))])
+      (match instr
+        [(or (Jmp tolabel)
+             (JmpIf _ tolabel))
+         (add-directed-edge! cfg label tolabel)]
+        [_ (void)])))
+  cfg)
+
+(define (live-after label block label->live)
+  (match-define (Block block-info instrs) block)
+  (define live-exit
+    (match (reverse instrs)
+      ['() (set)]
+      [(cons last-instr _)
+       (match last-instr
+         [(Jmp tolabel)
+          (dict-ref label->live tolabel)]
+         [(JmpIf _ tolabel)
+          (dict-ref label->live tolabel)]
+         [(Retq)
+          (set (Reg 'rax) (Reg 'rsp))]
+         [_ (set)])]))
+
+  (define-values (live-in after-sets)
     (for/foldr ([live live-exit]
                 [after-sets '()])
                ([instr (in-list instrs)])
-      (values (set-union (set-subtract live (W instr))
-                         (R instr))
+      (define live-before
+        (match instr
+          [(JmpIf _ tolabel)
+           (set-union (set-union (set-subtract live (W instr))
+                                 (R instr))
+                      (dict-ref label->live tolabel))]
+          [_ (set-union (set-subtract live (W instr))
+                        (R instr))]))
+      (values live-before
               (cons live after-sets))))
-  after-sets)
+  (hash-set! label->live label live-in)
+  (define new-block-info
+    (dict-set block-info 'live-after after-sets))
+  (cons label (Block new-block-info instrs)))
 
 (define (uncover-live p)
   (match p
-    [(X86Program info (list (cons 'start (Block block-info instrs))))
+    [(X86Program info blocks)
+     (define label->live (make-hash))
      (define conclusion-set (set (Reg 'rax) (Reg 'rsp)))
-     (define new-block-info
-       (dict-set block-info
-                 'live-after
-                 (live-after instrs conclusion-set)))
+     (hash-set! label->live 'conclusion conclusion-set)
+
+     (define cfg (build-cfg blocks))
+     (define reversed-cfg (reverse (tsort cfg)))
+
+     (define live-after-blocks
+       (for/list ([label (in-list reversed-cfg)]
+                  #:unless (eq? label 'conclusion))
+         (define block (dict-ref blocks label))
+         (live-after label block label->live)))
+
+     (define block-map
+       (for/hash ([entry (in-list live-after-blocks)])
+         (values (car entry) (cdr entry))))
+
      (X86Program info
-                 (list (cons 'start
-                             (Block new-block-info instrs))))]
+                 (for/list ([(label _) (in-dict blocks)])
+                   (cons label (dict-ref block-map label))))]
     [_ (error "uncover-live unhandled case" p)]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -913,7 +971,7 @@
     ("remove complex opera*" ,remove-complex-opera* ,interp-Lif ,type-check-Lif)
     ("explicate control" ,explicate-control ,interp-Cif ,type-check-Cif)
     ("instruction selection" ,select-instructions ,interp-pseudo-x86-1)
-    ;;("uncover live" ,uncover-live ,interp-x86-0)
+    ("uncover live" ,uncover-live ,interp-pseudo-x86-1)
     ;;("build interference" ,build-interference ,interp-x86-0)
     ;;("allocate registers" ,allocate-registers ,interp-x86-0)
     ;;("patch instructions" ,patch-instructions ,interp-x86-0)
