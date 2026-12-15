@@ -3,8 +3,8 @@
 
 (require "utilities.rkt")
 (require "interp-Lif.rkt")
-(require "interp-Cvar.rkt")
-(require "interp.rkt")
+;;(require "interp-Cvar.rkt")
+;;(require "interp.rkt")
 (require "compiler.rkt")
 (debug-level 1)
 (AST-output-syntax 'concrete-syntax)
@@ -28,4 +28,4 @@
 (interp-tests "if" #f compiler-passes interp-Lif "if_test" (tests-for "if"))
 
 ;; The following tests the final x86 code.
-;;(compiler-tests "var" #f compiler-passes "var_test" (tests-for "var"))
+(compiler-tests "if" #f compiler-passes "if_test" (tests-for "if"))

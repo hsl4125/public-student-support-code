@@ -826,15 +826,17 @@
              #:when (Var? v))
     (values v (trans-colors c))))
 
-;; allocate-registers : x86var -> x86var
+;; allocate-registers : x86var^if -> x86If
 (define (allocate-registers p)
   (match p
-    [(X86Program info
-                 (list (cons 'start
-                             (Block block-info instrs))))
+    [(X86Program info blocks)
      (define locals-types (dict-ref info 'locals-types))
      (define conflicts (dict-ref info 'conflicts))
-     (define move-graph (build-move-graph instrs))
+     (define all-instrs
+       (for*/list ([block (in-dict-values blocks)]
+                   [instr (in-list (Block-instr* block))])
+         instr))
+     (define move-graph (build-move-graph all-instrs))
      (define colors (graph-color conflicts move-graph))
 
      (unless (= (dict-count locals-types)
@@ -868,16 +870,21 @@
             [(Deref r n) (Deref r (- n 8C))]
             [loc loc])]
          [_ arg]))
-     (define new-instrs
+     (define (new-instrs instrs)
        (for/list ([instr instrs])
          (match instr
            [(Instr name args)
             (Instr name (map replace-var args))]
            [_ instr])))
 
-     (X86Program new-info
-                 (list (cons 'start
-                             (Block block-info new-instrs))))]
+     (define new-blocks
+       (for/list ([(label block) (in-dict blocks)])
+         (match-define (Block block-info instrs) block)
+         (cons label
+               (Block block-info
+                      (new-instrs instrs)))))
+
+     (X86Program new-info new-blocks)]
     [_ (error "allocate-registers unhandled case" p)])
   )
 
@@ -885,15 +892,13 @@
 ;; Patch Instructions
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; patch-instructions : x86var -> x86int
+;; patch-instructions : x86var^if -> x86If
 (define (patch-instructions p)
   (match p
-    [(X86Program info
-                 (list (cons 'start
-                             (Block block-info instrs))))
+    [(X86Program info blocks)
      (define INT32-MAX (- (expt 2 31) 1))
      (define INT32-MIN (expt -2 31))
-     (define patch-all
+     (define (patch-all instrs)
        (append-map
          (lambda (instr)
            (match instr
@@ -901,11 +906,11 @@
               '()]
              ;; op: movq, addq, subq
              [(Instr op (list (Deref 'rbp offset1) (Deref 'rbp offset2)))
-              #:when (memq op '(movq addq subq))
+              #:when (memq op '(movq addq subq cmpq))
               (list (Instr 'movq (list (Deref 'rbp offset1) (Reg 'rax)))
                     (Instr op (list (Reg 'rax) (Deref 'rbp offset2))))]
              [(Instr op (list (Imm n) (Deref 'rbp offset)))
-              #:when (and (memq op '(movq addq subq))
+              #:when (and (memq op '(movq addq subq cmpq))
                           (or (< n INT32-MIN) (> n INT32-MAX)))
               (list (Instr 'movq (list (Imm n) (Reg 'rax)))
                     (Instr op (list (Reg 'rax) (Deref 'rbp offset))))]
@@ -914,27 +919,37 @@
              ;; allocatable registers, and the movq/addq pair is adjacent (no call),
              ;; so r11 is safe.
              [(Instr op (list (Imm n) (Reg r)))
-              #:when (and (memq op '(addq subq))
+              #:when (and (memq op '(addq subq cmpq))
                           (or (< n INT32-MIN) (> n INT32-MAX)))
               (list (Instr 'movq (list (Imm n) (Reg 'r11)))
                     (Instr op (list (Reg 'r11) (Reg r))))]
+             [(Instr 'cmpq (list arg1 (Imm n)))
+              (list (Instr 'movq (list (Imm n) (Reg 'rax)))
+                    (Instr 'cmpq (list arg1 (Reg 'rax))))]
+             [(Instr 'movzbq (list src dst)) #:when (not (Reg? dst))
+              (list (Instr 'movzbq (list src (Reg 'rax)))
+                    (Instr 'movq (list (Reg 'rax) dst)))]
              [_ (list instr)]))
          instrs))
 
-     (X86Program info
-                 (list (cons 'start
-                             (Block block-info patch-all))))]
+     (define new-blocks
+       (for/list ([(label block) (in-dict blocks)])
+         (match-define (Block block-info instrs) block)
+         (cons label
+               (Block block-info
+                      (patch-all instrs)))))
+
+     (X86Program info new-blocks)]
     [_ (error "patch-instructions unhandled case" p)]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Prelude and Conclusion
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; prelude-and-conclusion : x86int -> x86int
+;; prelude-and-conclusion : x86If -> x86If
 (define (prelude-and-conclusion p)
   (match p
-    [(X86Program info
-                 (list (cons 'start start-block)))
+    [(X86Program info blocks)
      (define stack-space (dict-ref info 'stack-space))
      (define used_callee (dict-ref info 'used_callee))
 
@@ -960,9 +975,9 @@
                             (Retq)
                             ))))
      (X86Program info
-                 (list (cons 'start start-block)
-                       (cons 'main prelude)
-                       (cons 'conclusion conclusion)))]
+                 (append blocks
+                         (list (cons 'main prelude)
+                               (cons 'conclusion conclusion))))]
     [_ (error "prelude-and-conclusion unhandled case" p)]))
 
 ;; Define the compiler passes to be used by interp-tests and the grader
@@ -978,7 +993,7 @@
     ("instruction selection" ,select-instructions ,interp-pseudo-x86-1)
     ("uncover live" ,uncover-live ,interp-pseudo-x86-1)
     ("build interference" ,build-interference ,interp-pseudo-x86-1)
-    ;;("allocate registers" ,allocate-registers ,interp-x86-0)
-    ;;("patch instructions" ,patch-instructions ,interp-x86-0)
-    ;;("prelude-and-conclusion" ,prelude-and-conclusion ,interp-x86-0)
+    ("allocate registers" ,allocate-registers ,interp-pseudo-x86-1)
+    ("patch instructions" ,patch-instructions ,interp-x86-1)
+    ("prelude-and-conclusion" ,prelude-and-conclusion ,interp-x86-1)
     ))
