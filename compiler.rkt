@@ -416,80 +416,81 @@
      (written-location dst)]
     [_ (set)]))
 
-(define (build-cfg blocks)
-  (define cfg (make-multigraph '()))
-
-  (add-vertex! cfg 'conclusion)
-  (for ([(label _) (in-dict blocks)])
-    (add-vertex! cfg label)
-    )
-
-  (for ([(label block) (in-dict blocks)])
-    (for ([instr (in-list (Block-instr* block))])
-      (match instr
-        [(or (Jmp tolabel)
-             (JmpIf _ tolabel))
-         (add-directed-edge! cfg label tolabel)]
-        [_ (void)])))
-  cfg)
-
-(define (live-after label block label->live)
-  (match-define (Block block-info instrs) block)
-  (define reverse-instrs (reverse instrs))
-  (define live-exit
-    (match reverse-instrs
-      ['() (set)]
-      [(cons last-instr _)
-       (match last-instr
-         [(or (Jmp tolabel)
-              (JmpIf _ tolabel))
-          (dict-ref label->live tolabel)]
-         [(Retq)
-          (set (Reg 'rax) (Reg 'rsp))]
-         [_ (set)])]))
-
-  (define-values (live-in after-sets)
-    (for/fold ([live live-exit]
-               [after-sets '()])
-              ([instr (in-list reverse-instrs)])
-      (define live-before
-        (match instr
-          [(JmpIf _ tolabel)
-           (set-union (set-union (set-subtract live (W instr))
-                                 (R instr))
-                      (dict-ref label->live tolabel))]
-          [_ (set-union (set-subtract live (W instr))
-                        (R instr))]))
-      (values live-before
-              (cons live after-sets))))
-  (hash-set! label->live label live-in)
-  (define new-block-info
-    (dict-set block-info 'live-after after-sets))
-  (cons label (Block new-block-info instrs)))
-
 (define (uncover-live p)
   (match p
     [(X86Program info blocks)
+     (define label->block (make-hash))
      (define label->live (make-hash))
      (define conclusion-set (set (Reg 'rax) (Reg 'rsp)))
      (hash-set! label->live 'conclusion conclusion-set)
 
-     (define cfg (build-cfg blocks))
-     (define reversed-cfg (reverse (tsort cfg)))
+     (define (build-cfg blocks)
+       (define cfg (make-multigraph '()))
 
-     (define live-after-blocks
-       (for/list ([label (in-list reversed-cfg)]
-                  #:unless (eq? label 'conclusion))
+       (add-vertex! cfg 'conclusion)
+       (for ([(label _) (in-dict blocks)])
+         (add-vertex! cfg label))
+
+       (for ([(label block) (in-dict blocks)])
+         (for ([instr (in-list (Block-instr* block))])
+           (match instr
+             [(or (Jmp tolabel)
+                  (JmpIf _ tolabel))
+              (add-directed-edge! cfg label tolabel)]
+             [_ (void)])))
+       cfg)
+
+     ;; block-analysis: result -> label->live and label->block
+     (define (block-analysis label block)
+       (match-define (Block block-info instrs) block)
+       (define reverse-instrs (reverse instrs))
+       (define live-exit
+         (match reverse-instrs
+           ['() (set)]
+           [(cons last-instr _)
+            (match last-instr
+              [(or (Jmp tolabel)
+                   (JmpIf _ tolabel))
+               (dict-ref label->live tolabel)]
+              [(Retq)
+               (set (Reg 'rax) (Reg 'rsp))]
+              [_ (set)])]))
+
+       (define-values (live-in after-sets)
+         (for/fold ([live live-exit]
+                    [after-sets '()])
+                   ([instr (in-list reverse-instrs)])
+           (define live-before
+             (match instr
+               [(JmpIf _ tolabel)
+                (set-union (set-union (set-subtract live (W instr))
+                                      (R instr))
+                           (dict-ref label->live tolabel))]
+               [_ (set-union (set-subtract live (W instr))
+                             (R instr))]))
+           (values live-before
+                   (cons live after-sets))))
+       (hash-set! label->live label live-in)
+
+       (define new-block-info
+         (dict-set block-info 'live-after after-sets))
+       (hash-set! label->block label (Block new-block-info instrs)))
+
+     (define (live-analysis)
+       (define cfg (build-cfg blocks))
+       (define reversed-cfg (reverse (tsort cfg)))
+
+       (for ([label (in-list reversed-cfg)]
+             #:unless (eq? label 'conclusion))
          (define block (dict-ref blocks label))
-         (live-after label block label->live)))
+         (block-analysis label block))
 
-     (define block-map
-       (for/hash ([entry (in-list live-after-blocks)])
-         (values (car entry) (cdr entry))))
+       ;; the blocks in original order
+       (for/list ([(label _) (in-dict blocks)])
+         (cons label (dict-ref label->block label))))
 
      (X86Program info
-                 (for/list ([(label _) (in-dict blocks)])
-                   (cons label (dict-ref block-map label))))]
+                 (live-analysis))]
     [_ (error "uncover-live unhandled case" p)]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
