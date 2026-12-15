@@ -435,23 +435,23 @@
 
 (define (live-after label block label->live)
   (match-define (Block block-info instrs) block)
+  (define reverse-instrs (reverse instrs))
   (define live-exit
-    (match (reverse instrs)
+    (match reverse-instrs
       ['() (set)]
       [(cons last-instr _)
        (match last-instr
-         [(Jmp tolabel)
-          (dict-ref label->live tolabel)]
-         [(JmpIf _ tolabel)
+         [(or (Jmp tolabel)
+              (JmpIf _ tolabel))
           (dict-ref label->live tolabel)]
          [(Retq)
           (set (Reg 'rax) (Reg 'rsp))]
          [_ (set)])]))
 
   (define-values (live-in after-sets)
-    (for/foldr ([live live-exit]
-                [after-sets '()])
-               ([instr (in-list instrs)])
+    (for/fold ([live live-exit]
+               [after-sets '()])
+              ([instr (in-list reverse-instrs)])
       (define live-before
         (match instr
           [(JmpIf _ tolabel)
