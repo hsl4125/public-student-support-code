@@ -178,8 +178,9 @@
 (define (explicate-pred cnd thn els)
   (match cnd
     [(Var x)
-     (IfStmt (Prim 'eq? (list (Var x) (Bool #t)))
-             (create-block thn) (create-block els))]
+     (delay
+       (IfStmt (Prim 'eq? (list (Var x) (Bool #t)))
+               (force (create-block thn)) (force (create-block els))))]
     [(Let x rhs body)
      (explicate-assign rhs x
                        (create-block
@@ -187,9 +188,11 @@
     [(Prim 'not (list e))
      (explicate-pred e els thn)]
     [(Prim op es) #:when (memq op '(eq? <= < > >=))
-     (IfStmt (Prim op es) (create-block thn)
-             (create-block els))]
-    [(Bool b) (if b thn els)]
+     (delay
+       (IfStmt (Prim op es) (force (create-block thn))
+               (force (create-block els))))]
+    [(Bool #t) thn]
+    [(Bool #f) els]
     [(If cnd^ thn^ els^)
      (define thn-goto (create-block thn))
      (define els-goto (create-block els))
@@ -207,31 +210,35 @@
      (explicate-pred cnd
                      (explicate-assign thn x join)
                      (explicate-assign els x join))]
-    [_ (Seq (Assign (Var x) e) cont)]))
+    [_ (delay (Seq (Assign (Var x) e) (force cont)))]))
 
 (define (explicate-tail e)
   (match e
     [(Let x rhs body)
      (explicate-assign rhs x (explicate-tail body))]
     [(If cnd thn els)
-     (explicate-pred cnd (explicate-tail thn) (explicate-tail els))]
-    [_ (Return e)]))
+     (explicate-pred cnd
+                     (explicate-tail thn)
+                     (explicate-tail els))]
+    [_ (delay (Return e))]))
 
 (define basic-blocks '())
 (define (create-block tail)
-  (match tail
-    [(Goto label) (Goto label)]
-    [_
-     (let ([label (gensym 'block)])
-       (set! basic-blocks (cons (cons label tail) basic-blocks))
-       (Goto label))]))
+  (delay
+    (define t (force tail))
+    (match t
+      [(Goto label) (Goto label)]
+      [_
+       (let ([label (gensym 'block)])
+         (set! basic-blocks (cons (cons label t) basic-blocks))
+         (Goto label))])))
 
 ;; explicate-control : Lif^mon -> Cif
 (define (explicate-control p)
   (match p
     [(Program info e)
      (set! basic-blocks '())
-     (define start (explicate-tail e))
+     (define start (force (explicate-tail e)))
      (CProgram info (cons (cons 'start start) basic-blocks))]
     [_ (error "explicate-control unhandled case" p)]))
 
