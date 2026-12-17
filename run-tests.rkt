@@ -3,8 +3,6 @@
 
 (require "utilities.rkt")
 (require "interp-Lif.rkt")
-;;(require "interp-Cvar.rkt")
-;;(require "interp.rkt")
 (require "compiler.rkt")
 (debug-level 1)
 (AST-output-syntax 'concrete-syntax)

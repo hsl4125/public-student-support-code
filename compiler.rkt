@@ -423,6 +423,7 @@
      (written-location dst)]
     [_ (set)]))
 
+;; uncover-live : x86var^if -> x86var^if
 (define (uncover-live p)
   (match p
     [(X86Program info blocks)
@@ -504,6 +505,7 @@
 ;; Build Interference
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+;; build-interference : x86var^if -> x86var^if
 (define (build-interference p)
   (match p
     [(X86Program info blocks)
@@ -833,7 +835,7 @@
              #:when (Var? v))
     (values v (trans-colors c))))
 
-;; allocate-registers : x86var^if -> x86If
+;; allocate-registers : x86var^if -> x86var^if
 (define (allocate-registers p)
   (match p
     [(X86Program info blocks)
@@ -894,6 +896,69 @@
      (X86Program new-info new-blocks)]
     [_ (error "allocate-registers unhandled case" p)])
   )
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Remove Jumps
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; remove-jumps : x86var^if -> x86var^if
+(define (remove-jumps p)
+  (match p
+    [(X86Program info blocks)
+     (define (build-incoming blocks)
+       (for*/fold ([ht (hash)])
+                  ([(label block) (in-dict blocks)]
+                   [instr (in-list (Block-instr* block))])
+         (match instr
+           [(or (Jmp target)
+                (JmpIf _ target))
+            (hash-update ht target
+                         (lambda (old) (cons (cons label instr) old))
+                         '())]
+           [_ ht])))
+
+     (define (try-merge blocks)
+       (define incoming (build-incoming blocks))
+       (define labels (map car blocks))
+       (for/first ([(target edges) (in-dict incoming)]
+                   #:unless (or (eq? target 'start)
+                                (not (member target labels))))
+         (match edges
+           [(list (cons pred (Jmp t)))
+            #:when (and (not (eq? pred target))
+                        (equal? t target)
+                        (let ([instrs (Block-instr* (dict-ref blocks pred))])
+                          (and (pair? instrs)
+                               (equal? (last instrs) (Jmp target)))))
+            (cons target pred)]
+           [_ #f])))
+
+     (define (merge-once blocks)
+       (define merge-labels (try-merge blocks))
+       (if merge-labels
+           (let* ([target (car merge-labels)]
+                  [pred (cdr merge-labels)]
+                  [target-block (dict-ref blocks target)]
+                  [pred-block (dict-ref blocks pred)]
+                  [target-instrs (Block-instr* target-block)]
+                  [pred-instrs (Block-instr* pred-block)]
+                  ;[pred-info (Block-info pred-block)]
+                  [merged-instrs (append (drop-right pred-instrs 1)
+                                         target-instrs)]
+                  [merged-block (Block '() merged-instrs)])
+             (for/list ([(label block) (in-dict blocks)]
+                        #:unless (equal? label target))
+               (if (equal? label pred)
+                   (cons label merged-block)
+                   (cons label block))))
+           #f))
+
+     (let loop ([blocks blocks])
+       (define new-blocks (merge-once blocks))
+       (if new-blocks
+           (loop new-blocks)
+           (X86Program info blocks)))]
+    [_ (error "remove-jumps unhandled case" p)]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Patch Instructions
@@ -1001,6 +1066,7 @@
     ("uncover live" ,uncover-live ,interp-pseudo-x86-1)
     ("build interference" ,build-interference ,interp-pseudo-x86-1)
     ("allocate registers" ,allocate-registers ,interp-pseudo-x86-1)
+    ("remove jumps" ,remove-jumps ,interp-pseudo-x86-1)
     ("patch instructions" ,patch-instructions ,interp-x86-1)
     ("prelude-and-conclusion" ,prelude-and-conclusion ,interp-x86-1)
     ))
