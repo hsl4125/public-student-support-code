@@ -125,6 +125,71 @@
     [_ (error "uniquify unhandled case" p)]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; uncover_get!
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; record SetBang
+(define (collect-set! e)
+  (match e
+    [(Var _x) (set)]
+    [(Int _n) (set)]
+    [(Bool _b) (set)]
+    [(Let _x rhs body)
+     (set-union (collect-set! rhs) (collect-set! body))]
+    [(Prim _op es)
+     (for/fold ([s (set)])
+               ([e es])
+       (set-union s (collect-set! e)))]
+    [(If cnd thn els)
+     (set-union (collect-set! cnd) (collect-set! thn) (collect-set! els))]
+    [(SetBang x rhs)
+     (set-union (set x) (collect-set! rhs))]
+    [(Begin es body)
+     (define exp-s
+       (for/fold ([s (set)])
+                 ([e es])
+         (set-union s (collect-set! e))))
+     (set-union exp-s (collect-set! body))]
+    [(WhileLoop cnd body)
+     (set-union (collect-set! cnd) (collect-set! body))]
+    [(Void) (set)]
+    [_ (error "collect-set! unhandled case" e)]))
+
+;; generate (GetBang x)
+(define ((uncover-get!-exp set!-vars) e)
+  (define recur (uncover-get!-exp set!-vars))
+  (match e
+    [(Var x)
+     (if (set-member? set!-vars x)
+         (GetBang x)
+         (Var x))]
+    [(Int n) (Int n)]
+    [(Bool b) (Bool b)]
+    [(Let x exp body)
+     (Let x (recur exp) (recur body))]
+    [(Prim op es)
+     (Prim op (map recur es))]
+    [(If cnd thn els)
+     (If (recur cnd) (recur thn) (recur els))]
+    [(GetBang x) (GetBang x)]
+    [(SetBang x rhs)
+     (SetBang x (recur rhs))]
+    [(Begin es body)
+     (Begin (map recur es) (recur body))]
+    [(WhileLoop cnd body)
+     (WhileLoop (recur cnd) (recur body))]
+    [(Void) (Void)]
+    [_ (error "uncover-get!-exp unhandled case" e)]))
+
+;; uncover_get! : Lwhile -> Lwhile^mon
+(define (uncover_get! p)
+  (match p
+    [(Program info e)
+     (define set!-vars (collect-set! e))
+     (Program info ((uncover-get!-exp set!-vars) e))]
+    [_ (error "uncover_get! unhandled case" p)]))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Remove Complex Operands
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -1075,6 +1140,7 @@
     ;; Uncomment the following passes as you finish them.
     ("shrink" ,shrink ,interp-Lwhile ,type-check-Lwhile)
     ("uniquify" ,uniquify ,interp-Lwhile ,type-check-Lwhile)
+    ("uncover_get!" ,uncover_get! ,interp-Lwhile ,type-check-Lwhile)
     ;;("remove complex opera*" ,remove-complex-opera* ,interp-Lif ,type-check-Lif)
     ;;("explicate control" ,explicate-control ,interp-Cif ,type-check-Cif)
     ;;("instruction selection" ,select-instructions ,interp-pseudo-x86-1)
