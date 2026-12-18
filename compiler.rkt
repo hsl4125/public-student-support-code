@@ -95,6 +95,7 @@
 
 (define (uniquify-exp env)
   (lambda (e)
+    (define recur (uniquify-exp env))
     (match e
       [(Var x)
        (Var (dict-ref env x))]
@@ -103,17 +104,17 @@
       [(Let x exp body)
        (let* ([new-x (gensym x)]
               [new-env (dict-set env x new-x)])
-         (Let new-x ((uniquify-exp env) exp) ((uniquify-exp new-env) body)))]
+         (Let new-x (recur exp) ((uniquify-exp new-env) body)))]
       [(Prim op es)
-       (Prim op (for/list ([e es]) ((uniquify-exp env) e)))]
+       (Prim op (for/list ([e es]) (recur e)))]
       [(If cnd thn els)
-       (If ((uniquify-exp env) cnd) ((uniquify-exp env) thn) ((uniquify-exp env) els))]
+       (If (recur cnd) (recur thn) (recur els))]
       [(SetBang x rhs)
-       (SetBang (dict-ref env x) ((uniquify-exp env) rhs))]
+       (SetBang (dict-ref env x) (recur rhs))]
       [(Begin es body)
-       (Begin (for/list ([e es]) ((uniquify-exp env) e)) ((uniquify-exp env) body))]
+       (Begin (map recur es) (recur body))]
       [(WhileLoop cnd body)
-       (WhileLoop ((uniquify-exp env) cnd) ((uniquify-exp env) body))]
+       (WhileLoop (recur cnd) (recur body))]
       [(Void) (Void)]
       [_ (error "uniquify-exp unhandled case" e)])))
 
