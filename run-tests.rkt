@@ -2,7 +2,7 @@
 #lang racket
 
 (require "utilities.rkt")
-(require "interp-Lif.rkt")
+(require "interp-Lwhile.rkt")
 (require "compiler.rkt")
 (debug-level 1)
 (AST-output-syntax 'concrete-syntax)
@@ -23,7 +23,7 @@
          all-tests)))
 
 ;; The following tests the intermediate-language outputs of the passes.
-(interp-tests "if" #f compiler-passes interp-Lif "if_test" (tests-for "if"))
+(interp-tests "while" #f compiler-passes interp-Lwhile "while_test" (tests-for "while"))
 
 ;; The following tests the final x86 code.
-(compiler-tests "if" #f compiler-passes "if_test" (tests-for "if"))
+;;(compiler-tests "while" #f compiler-passes "while_test" (tests-for "while"))

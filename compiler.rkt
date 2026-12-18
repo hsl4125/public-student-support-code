@@ -1,11 +1,11 @@
 #lang racket
 (require racket/set racket/stream)
 (require racket/fixnum)
-(require "interp-Lif.rkt")
-(require "interp-Cif.rkt")
+(require "interp-Lwhile.rkt")
+(require "interp-Cwhile.rkt")
 (require "interp.rkt")
-(require "type-check-Lif.rkt")
-(require "type-check-Cif.rkt")
+(require "type-check-Lwhile.rkt")
+(require "type-check-Cwhile.rkt")
 (require graph)
 (require "graph-printing.rkt")
 (require "multigraph.rkt")
@@ -74,9 +74,16 @@
      (If (shrink-exp e1) (Bool #t) (shrink-exp e2))]
     [(Prim op es)
      (Prim op (map shrink-exp es))]
+    [(SetBang x rhs)
+     (SetBang x (shrink-exp rhs))]
+    [(Begin es body)
+     (Begin (map shrink-exp es) (shrink-exp body))]
+    [(WhileLoop cnd body)
+     (WhileLoop (shrink-exp cnd) (shrink-exp body))]
+    [(Void) (Void)]
     [_ (error "shrink-exp unhandled case" e)]))
 
-;; uniquify : Lif -> Lif
+;; shrink : Lwhile -> Lwhile
 (define (shrink p)
   (match p
     [(Program info e) (Program info (shrink-exp e))]
@@ -1058,15 +1065,15 @@
 (define compiler-passes
   `(
     ;; Uncomment the following passes as you finish them.
-    ("shrink" ,shrink ,interp-Lif ,type-check-Lif)
-    ("uniquify" ,uniquify ,interp-Lif ,type-check-Lif)
-    ("remove complex opera*" ,remove-complex-opera* ,interp-Lif ,type-check-Lif)
-    ("explicate control" ,explicate-control ,interp-Cif ,type-check-Cif)
-    ("instruction selection" ,select-instructions ,interp-pseudo-x86-1)
-    ("uncover live" ,uncover-live ,interp-pseudo-x86-1)
-    ("build interference" ,build-interference ,interp-pseudo-x86-1)
-    ("allocate registers" ,allocate-registers ,interp-pseudo-x86-1)
-    ("remove jumps" ,remove-jumps ,interp-pseudo-x86-1)
-    ("patch instructions" ,patch-instructions ,interp-x86-1)
-    ("prelude-and-conclusion" ,prelude-and-conclusion ,interp-x86-1)
+    ("shrink" ,shrink ,interp-Lwhile ,type-check-Lwhile)
+    ;;("uniquify" ,uniquify ,interp-Lif ,type-check-Lif)
+    ;;("remove complex opera*" ,remove-complex-opera* ,interp-Lif ,type-check-Lif)
+    ;;("explicate control" ,explicate-control ,interp-Cif ,type-check-Cif)
+    ;;("instruction selection" ,select-instructions ,interp-pseudo-x86-1)
+    ;;("uncover live" ,uncover-live ,interp-pseudo-x86-1)
+    ;;("build interference" ,build-interference ,interp-pseudo-x86-1)
+    ;;("allocate registers" ,allocate-registers ,interp-pseudo-x86-1)
+    ;;("remove jumps" ,remove-jumps ,interp-pseudo-x86-1)
+    ;;("patch instructions" ,patch-instructions ,interp-x86-1)
+    ;;("prelude-and-conclusion" ,prelude-and-conclusion ,interp-x86-1)
     ))
