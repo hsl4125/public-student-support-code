@@ -56,7 +56,7 @@
     [(Program info e) (Program info (pe-exp e))]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;; shrink
+;; Shrink
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (define (shrink-exp e)
@@ -125,7 +125,7 @@
     [_ (error "uniquify unhandled case" p)]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;; uncover_get!
+;; Uncover Get
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ;; record SetBang
@@ -200,6 +200,7 @@
     [(Var x) (values (Var x) '())]
     [(Int n) (values (Int n) '())]
     [(Bool b) (values (Bool b) '())]
+    [(Void) (values (Void) '())]
     [(Prim 'read '()) (values (Var new-tmp) (list (cons new-tmp (Prim 'read '()))))]
     [(Let x rhs body)
      (define new-rhs (rco-exp rhs))
@@ -216,6 +217,18 @@
     [(If cnd thn els)
      (values (Var new-tmp)
              (list (cons new-tmp (If (rco-exp cnd) (rco-exp thn) (rco-exp els)))))]
+    [(GetBang x)
+     (values (Var new-tmp)
+             (list (cons new-tmp (GetBang x))))]
+    [(SetBang x rhs)
+     (values (Var new-tmp)
+             (list (cons new-tmp (SetBang x (rco-exp rhs)))))]
+    [(Begin es body)
+     (values (Var new-tmp)
+             (list (cons new-tmp (Begin (map rco-exp es) (rco-exp body)))))]
+    [(WhileLoop cnd body)
+     (values (Var new-tmp)
+             (list (cons new-tmp (WhileLoop (rco-exp cnd) (rco-exp body)))))]
     [_ (error "rco-atom unhandled case" e)])
   )
 
@@ -225,6 +238,7 @@
     [(Var x) (Var x)]
     [(Int n) (Int n)]
     [(Bool b) (Bool b)]
+    [(Void) (Void)]
     [(Prim 'read '()) (Prim 'read '())]
     [(Prim op es)
      (define-values (atoms bindings)
@@ -243,9 +257,16 @@
      (Let x (rco-exp rhs) (rco-exp body))]
     [(If cnd thn els)
      (If (rco-exp cnd) (rco-exp thn) (rco-exp els))]
+    [(GetBang x) (GetBang x)]
+    [(SetBang x rhs)
+     (SetBang x (rco-exp rhs))]
+    [(Begin es body)
+     (Begin (map rco-exp es) (rco-exp body))]
+    [(WhileLoop cnd body)
+     (WhileLoop (rco-exp cnd) (rco-exp body))]
     [_ (error "rco-exp unhandled case" e)]))
 
-;; remove-complex-opera* : Lif -> Lif^mon
+;; remove-complex-opera* : Lwhile^mon -> Lwhile^mon
 (define (remove-complex-opera* p)
   (match p
     [(Program info e) (Program info (rco-exp e))]
@@ -1141,7 +1162,7 @@
     ("shrink" ,shrink ,interp-Lwhile ,type-check-Lwhile)
     ("uniquify" ,uniquify ,interp-Lwhile ,type-check-Lwhile)
     ("uncover_get!" ,uncover_get! ,interp-Lwhile ,type-check-Lwhile)
-    ;;("remove complex opera*" ,remove-complex-opera* ,interp-Lif ,type-check-Lif)
+    ("remove complex opera*" ,remove-complex-opera* ,interp-Lwhile ,type-check-Lwhile)
     ;;("explicate control" ,explicate-control ,interp-Cif ,type-check-Cif)
     ;;("instruction selection" ,select-instructions ,interp-pseudo-x86-1)
     ;;("uncover live" ,uncover-live ,interp-pseudo-x86-1)
