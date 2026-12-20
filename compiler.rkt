@@ -431,6 +431,8 @@
      (Imm 1)]
     [(Bool #f)
      (Imm 0)]
+    [(Void)
+     (Imm 0)]
     [_ (error "select-atm unhandled case" atm)]))
 
 (define (cc cmp)
@@ -443,11 +445,7 @@
 
 (define (select-instr-assign lhs rhs)
   (match rhs
-    [(Int _)
-     (list (Instr 'movq (list (select-instr-atm rhs) lhs)))]
-    [(Var _)
-     (list (Instr 'movq (list (select-instr-atm rhs) lhs)))]
-    [(Bool _)
+    [(or (Int _) (Var _) (Bool _) (Void))
      (list (Instr 'movq (list (select-instr-atm rhs) lhs)))]
     [(Prim 'read '())
      (list (Callq 'read_int 0)
@@ -481,6 +479,8 @@
      (list (Instr 'xorq (list (Imm 1) (Var lhs))))]
     [(Assign lhs rhs)
      (select-instr-assign lhs rhs)]
+    [(Prim 'read '())
+     (list (Callq 'read_int 0))]
     [_ (error "select-instr-stmt" stmt)]))
 
 (define (select-instr-tail tail)
@@ -502,7 +502,7 @@
            (Jmp label2))]
     [_ (error "select-instr-tail unhandled case" tail)]))
 
-;; select-instructions : Cif -> x86var^if
+;; select-instructions : Cwhile -> x86var^while
 (define (select-instructions p)
   (match p
     [(CProgram info blocks)
@@ -1238,7 +1238,7 @@
     ("uncover_get!" ,uncover_get! ,interp-Lwhile ,type-check-Lwhile)
     ("remove complex opera*" ,remove-complex-opera* ,interp-Lwhile ,type-check-Lwhile)
     ("explicate control" ,explicate-control ,interp-Cwhile ,type-check-Cwhile)
-    ;;("instruction selection" ,select-instructions ,interp-pseudo-x86-1)
+    ("instruction selection" ,select-instructions ,interp-pseudo-x86-1)
     ;;("uncover live" ,uncover-live ,interp-pseudo-x86-1)
     ;;("build interference" ,build-interference ,interp-pseudo-x86-1)
     ;;("allocate registers" ,allocate-registers ,interp-pseudo-x86-1)
