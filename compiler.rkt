@@ -276,6 +276,55 @@
 ;; Explicate Control
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+;; Effect position:
+;; Evaluate e only for its side effects, then continue with cont.
+(define (explicate-effect e cont)
+  (match e
+    ;; Pure expressions: no side effect, discard result.
+    [(Var _) cont]
+    [(Int _) cont]
+    [(Bool _) cont]
+    [(Void) cont]
+    [(GetBang _) cont]
+
+    ;; read is effectful even when its result is discarded.
+    [(Prim 'read '())
+     (delay (Seq (Prim 'read '()) (force cont)))]
+    ;; All other primitives are pure.
+    [(Prim _ _) cont]
+    [(Let x rhs body)
+     (explicate-assign rhs x (explicate-effect body cont))]
+    [(If cnd thn els)
+     (explicate-pred cnd
+                     (explicate-effect thn cont)
+                     (explicate-effect els cont))]
+    [(SetBang x rhs)
+     (explicate-assign rhs x cont)]
+    [(Begin es body)
+     (explicate-effects (append es (list body)) cont)]
+    [(WhileLoop cnd body)
+     (explicate-loop cnd body cont)]
+    [_ (error 'explicate-effect "unhandled case: ~a" e)]))
+
+(define (explicate-effects es cont)
+  (foldr (lambda (e acc) (explicate-effect e acc))
+         cont
+         es))
+
+;; while loop:
+;;   loop:
+;;     if cnd goto body, goto cont
+;;   body:
+;;     body effects
+;;     goto loop
+(define (explicate-loop cnd body cont)
+  (define loop-label (gensym 'block))
+  (define body^ (explicate-effect body (delay (Goto loop-label))))
+  (define cnd^ (explicate-pred cnd body^ cont))
+  (set! basic-blocks
+        (cons (cons loop-label (force cnd^)) basic-blocks))
+  (delay (Goto loop-label)))
+
 (define (explicate-pred cnd thn els)
   (match cnd
     [(Var x)
@@ -300,6 +349,12 @@
      (explicate-pred cnd^
                      (explicate-pred thn^ thn-goto els-goto)
                      (explicate-pred els^ thn-goto els-goto))]
+    [(GetBang x)
+     (delay
+       (IfStmt (Prim 'eq? (list (Var x) (Bool #t)))
+               (force (create-block thn)) (force (create-block els))))]
+    [(Begin es body)
+     (explicate-effects es (explicate-pred body thn els))]
     [_ (error "explicate-pred unhandled case" cnd)]))
 
 (define (explicate-assign e x cont)
@@ -311,6 +366,17 @@
      (explicate-pred cnd
                      (explicate-assign thn x join)
                      (explicate-assign els x join))]
+    [(GetBang y)
+     (delay (Seq (Assign (Var x) (Var y))
+                 (force cont)))]
+    ;; (set! y rhs) returns void.
+    [(SetBang y rhs)
+     (explicate-assign rhs y
+                       (explicate-assign (Void) x cont))]
+    [(Begin es body)
+     (explicate-effects es (explicate-assign body x cont))]
+    [(WhileLoop cnt body)
+     (explicate-loop cnt body (explicate-assign (Void) x cont))]
     [_ (delay (Seq (Assign (Var x) e) (force cont)))]))
 
 (define (explicate-tail e)
@@ -321,6 +387,14 @@
      (explicate-pred cnd
                      (explicate-tail thn)
                      (explicate-tail els))]
+    [(GetBang x)
+     (delay (Return (Var x)))]
+    [(SetBang x rhs)
+     (explicate-assign rhs x (delay (Return (Void))))]
+    [(Begin es body)
+     (explicate-effects es (explicate-tail body))]
+    [(WhileLoop cnd body)
+     (explicate-loop cnd body (delay (Return (Void))))]
     [_ (delay (Return e))]))
 
 (define basic-blocks '())
@@ -334,7 +408,7 @@
          (set! basic-blocks (cons (cons label t) basic-blocks))
          (Goto label))])))
 
-;; explicate-control : Lif^mon -> Cif
+;; explicate-control : Lwhile^mon -> Cwhile
 (define (explicate-control p)
   (match p
     [(Program info e)
@@ -1163,7 +1237,7 @@
     ("uniquify" ,uniquify ,interp-Lwhile ,type-check-Lwhile)
     ("uncover_get!" ,uncover_get! ,interp-Lwhile ,type-check-Lwhile)
     ("remove complex opera*" ,remove-complex-opera* ,interp-Lwhile ,type-check-Lwhile)
-    ;;("explicate control" ,explicate-control ,interp-Cif ,type-check-Cif)
+    ("explicate control" ,explicate-control ,interp-Cwhile ,type-check-Cwhile)
     ;;("instruction selection" ,select-instructions ,interp-pseudo-x86-1)
     ;;("uncover live" ,uncover-live ,interp-pseudo-x86-1)
     ;;("build interference" ,build-interference ,interp-pseudo-x86-1)
