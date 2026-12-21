@@ -1,6 +1,7 @@
 #lang racket
 (require racket/set racket/stream)
 (require racket/fixnum)
+(require data/queue)
 (require "interp-Lwhile.rkt")
 (require "interp-Cwhile.rkt")
 (require "interp.rkt")
@@ -598,83 +599,81 @@
      (written-location dst)]
     [_ (set)]))
 
-;; uncover-live : x86var^if -> x86var^if
+(define (analyze-dataflow G transfer bottom join)
+  (define worklist (make-queue))
+  (define label->live (make-hash))
+  (for ([v (in-vertices G)])
+    (enqueue! worklist v)
+    (hash-set! label->live v bottom))
+
+  (define trans-G (transpose G))
+  (let loop ()
+    (unless (queue-empty? worklist)
+      (define node (dequeue! worklist))
+      (define input
+        (for/fold ([state bottom])
+                  ([pred (in-neighbors trans-G node)])
+          (join state (hash-ref label->live pred bottom))))
+      (define output (transfer node input))
+      (unless (equal? output (hash-ref label->live node bottom))
+        (hash-set! label->live node output)
+        (for ([v (in-neighbors G node)])
+          (enqueue! worklist v)))
+      (loop)))
+  label->live)
+
+;; uncover-live : x86var^while -> x86var^while
 (define (uncover-live p)
   (match p
     [(X86Program info blocks)
-     (define label->block (make-hash))
-     (define label->live (make-hash))
      (define conclusion-set (set (Reg 'rax) (Reg 'rsp)))
-     (hash-set! label->live 'conclusion conclusion-set)
+     (define label->block (make-hash))
 
      (define (build-cfg blocks)
        (define cfg (make-multigraph '()))
-
        (add-vertex! cfg 'conclusion)
        (for ([(label _) (in-dict blocks)])
          (add-vertex! cfg label))
-
        (for ([(label block) (in-dict blocks)])
-         (for ([instr (in-list (Block-instr* block))])
-           (match instr
-             [(or (Jmp tolabel)
-                  (JmpIf _ tolabel))
-              (add-directed-edge! cfg label tolabel)]
-             [_ (void)])))
+         (match block
+           [(Block _ instrs)
+            (for ([instr (in-list instrs)])
+              (match instr
+                [(or (Jmp tolabel) (JmpIf _ tolabel))
+                 (add-directed-edge! cfg label tolabel)]
+                [(Retq)
+                 (add-directed-edge! cfg label 'conclusion)]
+                [_ (void)]))]))
        cfg)
 
-     ;; block-analysis: result -> label->live and label->block
-     (define (block-analysis label block)
-       (match-define (Block block-info instrs) block)
-       (define reverse-instrs (reverse instrs))
-       (define live-exit
-         (match reverse-instrs
-           ['() (set)]
-           [(cons last-instr _)
-            (match last-instr
-              [(or (Jmp tolabel)
-                   (JmpIf _ tolabel))
-               (dict-ref label->live tolabel)]
-              [(Retq)
-               (set (Reg 'rax) (Reg 'rsp))]
-              [_ (set)])]))
+     (define (transfer label live-after)
+       (if (eq? label 'conclusion)
+           conclusion-set
+           (match (dict-ref blocks label)
+             [(Block block-info instrs)
+              (let-values ([(live-in after-sets)
+                            (for/fold ([live live-after]
+                                       [after-sets '()])
+                                      ([instr (in-list (reverse instrs))])
+                              (let ([live-before
+                                     (set-union (set-subtract live (W instr))
+                                                (R instr))])
+                                (values live-before
+                                        (cons live after-sets))))])
+                (hash-set! label->block label
+                           (Block (dict-set block-info 'live-after after-sets)
+                                  instrs))
+                live-in)])))
 
-       (define-values (live-in after-sets)
-         (for/fold ([live live-exit]
-                    [after-sets '()])
-                   ([instr (in-list reverse-instrs)])
-           (define live-before
-             (match instr
-               [(JmpIf _ tolabel)
-                (set-union (set-union (set-subtract live (W instr))
-                                      (R instr))
-                           (dict-ref label->live tolabel))]
-               [_ (set-union (set-subtract live (W instr))
-                             (R instr))]))
-           (values live-before
-                   (cons live after-sets))))
-       (hash-set! label->live label live-in)
+     (define cfg (build-cfg blocks))
+     (define label->live
+       (analyze-dataflow (transpose cfg) transfer (set) set-union))
 
-       (define new-block-info
-         (dict-set block-info 'live-after after-sets))
-       (hash-set! label->block label (Block new-block-info instrs)))
-
-     (define (live-analysis)
-       (define cfg (build-cfg blocks))
-       (define reversed-cfg (reverse (tsort cfg)))
-
-       (for ([label (in-list reversed-cfg)]
-             #:unless (eq? label 'conclusion))
-         (define block (dict-ref blocks label))
-         (block-analysis label block))
-
-       ;; the blocks in original order
+     (define new-blocks
        (for/list ([(label _) (in-dict blocks)])
          (cons label (dict-ref label->block label))))
-
-     (X86Program info
-                 (live-analysis))]
-    [_ (error "uncover-live unhandled case" p)]))
+     (X86Program info new-blocks)]
+    [_ (error 'uncover-live "unhandled ~a" p)]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Build Interference
@@ -1239,7 +1238,7 @@
     ("remove complex opera*" ,remove-complex-opera* ,interp-Lwhile ,type-check-Lwhile)
     ("explicate control" ,explicate-control ,interp-Cwhile ,type-check-Cwhile)
     ("instruction selection" ,select-instructions ,interp-pseudo-x86-1)
-    ;;("uncover live" ,uncover-live ,interp-pseudo-x86-1)
+    ("uncover live" ,uncover-live ,interp-pseudo-x86-1)
     ;;("build interference" ,build-interference ,interp-pseudo-x86-1)
     ;;("allocate registers" ,allocate-registers ,interp-pseudo-x86-1)
     ;;("remove jumps" ,remove-jumps ,interp-pseudo-x86-1)
