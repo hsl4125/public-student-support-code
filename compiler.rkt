@@ -1,7 +1,6 @@
 #lang racket
 (require racket/set racket/stream)
 (require racket/fixnum)
-(require data/queue)
 (require "interp-Lwhile.rkt")
 (require "interp-Cwhile.rkt")
 (require "interp.rkt")
@@ -600,34 +599,33 @@
     [_ (set)]))
 
 (define (analyze-dataflow G transfer bottom join)
-  (define worklist (make-queue))
-  (define label->live (make-hash))
-  (for ([v (in-vertices G)])
-    (enqueue! worklist v)
-    (hash-set! label->live v bottom))
-
   (define trans-G (transpose G))
-  (let loop ()
-    (unless (queue-empty? worklist)
-      (define node (dequeue! worklist))
-      (define input
-        (for/fold ([state bottom])
-                  ([pred (in-neighbors trans-G node)])
-          (join state (hash-ref label->live pred bottom))))
-      (define output (transfer node input))
-      (unless (equal? output (hash-ref label->live node bottom))
-        (hash-set! label->live node output)
-        (for ([v (in-neighbors G node)])
-          (enqueue! worklist v)))
-      (loop)))
-  label->live)
+  (define vertices (get-vertices G))
+  (define initial-mapping
+    (for/hash ([v (in-list vertices)])
+      (values v bottom)))
+
+  (let loop ([worklist vertices]
+             [mapping initial-mapping])
+    (match worklist
+      ['()
+       mapping]
+      [(cons node rest)
+       (define input
+         (for/fold ([state bottom])
+                   ([pred (in-neighbors trans-G node)])
+           (join state (hash-ref mapping pred bottom))))
+       (define output (transfer node input))
+       (if (equal? output (hash-ref mapping node bottom))
+           (loop rest mapping)
+           (loop (append (in-neighbors G node) rest)
+                 (hash-set mapping node output)))])))
 
 ;; uncover-live : x86var^while -> x86var^while
 (define (uncover-live p)
   (match p
     [(X86Program info blocks)
      (define conclusion-set (set (Reg 'rax) (Reg 'rsp)))
-     (define label->block (make-hash))
 
      (define (build-cfg blocks)
        (define cfg (make-multigraph '()))
@@ -646,33 +644,47 @@
                 [_ (void)]))]))
        cfg)
 
+     (define (analyze-instrs instrs live-after)
+       (for/fold ([live live-after]
+                  [after-sets '()])
+                 ([instr (in-list (reverse instrs))])
+         (let ([live-before
+                (set-union (set-subtract live (W instr))
+                           (R instr))])
+           (values live-before
+                   (cons live after-sets)))))
+
      (define (transfer label live-after)
        (if (eq? label 'conclusion)
            conclusion-set
            (match (dict-ref blocks label)
-             [(Block block-info instrs)
-              (let-values ([(live-in after-sets)
-                            (for/fold ([live live-after]
-                                       [after-sets '()])
-                                      ([instr (in-list (reverse instrs))])
-                              (let ([live-before
-                                     (set-union (set-subtract live (W instr))
-                                                (R instr))])
-                                (values live-before
-                                        (cons live after-sets))))])
-                (hash-set! label->block label
-                           (Block (dict-set block-info 'live-after after-sets)
-                                  instrs))
-                live-in)])))
+             [(Block _ instrs)
+              (define-values (live-in _after-sets)
+                (analyze-instrs instrs live-after))
+              live-in])))
 
      (define cfg (build-cfg blocks))
-     (define label->live
+     ;; find the fixed points
+     (define label->live-before
        (analyze-dataflow (transpose cfg) transfer (set) set-union))
 
-     (define new-blocks
-       (for/list ([(label _) (in-dict blocks)])
-         (cons label (dict-ref label->block label))))
-     (X86Program info new-blocks)]
+     (define (get-live-after label)
+       (for/fold ([state (set)])
+                 ([succ (in-neighbors cfg label)])
+         (set-union state (hash-ref label->live-before succ (set)))))
+
+     (define (new-block block live-after)
+       (match-define (Block block-info instrs) block)
+       (define-values (_live-in after-sets)
+         (analyze-instrs instrs live-after))
+       (Block (dict-set block-info 'live-after after-sets)
+              instrs))
+
+     (define (liveness-analyze)
+       (for/list ([(label block) (in-dict blocks)])
+         (cons label (new-block block (get-live-after label)))))
+
+     (X86Program info (liveness-analyze))]
     [_ (error 'uncover-live "unhandled ~a" p)]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
