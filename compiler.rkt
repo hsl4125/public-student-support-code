@@ -691,7 +691,7 @@
 ;; Build Interference
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; build-interference : x86var^if -> x86var^if
+;; build-interference : x86var^while -> x86var^while
 (define (build-interference p)
   (match p
     [(X86Program info blocks)
@@ -1021,7 +1021,7 @@
              #:when (Var? v))
     (values v (trans-colors c))))
 
-;; allocate-registers : x86var^if -> x86var^if
+;; allocate-registers : x86var^while -> x86while
 (define (allocate-registers p)
   (match p
     [(X86Program info blocks)
@@ -1087,7 +1087,7 @@
 ;; Remove Jumps
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; remove-jumps : x86var^if -> x86var^if
+;; remove-jumps : x86var^while -> x86while
 (define (remove-jumps p)
   (match p
     [(X86Program info blocks)
@@ -1150,7 +1150,7 @@
 ;; Patch Instructions
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; patch-instructions : x86var^if -> x86If
+;; patch-instructions : x86var^while -> x86while
 (define (patch-instructions p)
   (match p
     [(X86Program info blocks)
@@ -1204,7 +1204,7 @@
 ;; Prelude and Conclusion
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; prelude-and-conclusion : x86If -> x86If
+;; prelude-and-conclusion : x86while -> x86while
 (define (prelude-and-conclusion p)
   (match p
     [(X86Program info blocks)
@@ -1251,9 +1251,9 @@
     ("explicate control" ,explicate-control ,interp-Cwhile ,type-check-Cwhile)
     ("instruction selection" ,select-instructions ,interp-pseudo-x86-1)
     ("uncover live" ,uncover-live ,interp-pseudo-x86-1)
-    ;;("build interference" ,build-interference ,interp-pseudo-x86-1)
-    ;;("allocate registers" ,allocate-registers ,interp-pseudo-x86-1)
-    ;;("remove jumps" ,remove-jumps ,interp-pseudo-x86-1)
-    ;;("patch instructions" ,patch-instructions ,interp-x86-1)
-    ;;("prelude-and-conclusion" ,prelude-and-conclusion ,interp-x86-1)
+    ("build interference" ,build-interference ,interp-pseudo-x86-1)
+    ("allocate registers" ,allocate-registers ,interp-x86-1)
+    ("remove jumps" ,remove-jumps ,interp-x86-1)
+    ("patch instructions" ,patch-instructions ,interp-x86-1)
+    ("prelude-and-conclusion" ,prelude-and-conclusion ,interp-x86-1)
     ))

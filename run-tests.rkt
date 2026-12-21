@@ -26,4 +26,4 @@
 (interp-tests "while" #f compiler-passes interp-Lwhile "while_test" (tests-for "while"))
 
 ;; The following tests the final x86 code.
-;;(compiler-tests "while" #f compiler-passes "while_test" (tests-for "while"))
+(compiler-tests "while" #f compiler-passes "while_test" (tests-for "while"))
