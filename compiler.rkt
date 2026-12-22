@@ -1,11 +1,11 @@
 #lang racket
 (require racket/set racket/stream)
 (require racket/fixnum)
-(require "interp-Lwhile.rkt")
-(require "interp-Cwhile.rkt")
+(require "interp-Lvec.rkt")
+(require "interp-Cvec.rkt")
 (require "interp.rkt")
-(require "type-check-Lwhile.rkt")
-(require "type-check-Cwhile.rkt")
+(require "type-check-Lvec.rkt")
+(require "type-check-Cvec.rkt")
 (require graph)
 (require "graph-printing.rkt")
 (require "multigraph.rkt")
@@ -83,7 +83,7 @@
     [(Void) (Void)]
     [_ (error "shrink-exp unhandled case" e)]))
 
-;; shrink : Lwhile -> Lwhile
+;; shrink : Ltup -> Ltup
 (define (shrink p)
   (match p
     [(Program info e) (Program info (shrink-exp e))]
@@ -118,7 +118,7 @@
       [(Void) (Void)]
       [_ (error "uniquify-exp unhandled case" e)])))
 
-;; uniquify : Lwhile -> Lwhile
+;; uniquify : Ltup -> Ltup
 (define (uniquify p)
   (match p
     [(Program info e) (Program info ((uniquify-exp '()) e))]
@@ -181,7 +181,7 @@
     [(Void) (Void)]
     [_ (error "uncover-get!-exp unhandled case" e)]))
 
-;; uncover_get! : Lwhile -> Lwhile^mon
+;; uncover_get! : Ltup -> Ltup^mon
 (define (uncover-get! p)
   (match p
     [(Program info e)
@@ -1244,16 +1244,16 @@
 (define compiler-passes
   `(
     ;; Uncomment the following passes as you finish them.
-    ("shrink" ,shrink ,interp-Lwhile ,type-check-Lwhile)
-    ("uniquify" ,uniquify ,interp-Lwhile ,type-check-Lwhile)
-    ("uncover get!" ,uncover-get! ,interp-Lwhile ,type-check-Lwhile)
-    ("remove complex opera*" ,remove-complex-opera* ,interp-Lwhile ,type-check-Lwhile)
-    ("explicate control" ,explicate-control ,interp-Cwhile ,type-check-Cwhile)
-    ("instruction selection" ,select-instructions ,interp-pseudo-x86-1)
-    ("uncover live" ,uncover-live ,interp-pseudo-x86-1)
-    ("build interference" ,build-interference ,interp-pseudo-x86-1)
-    ("allocate registers" ,allocate-registers ,interp-x86-1)
-    ("remove jumps" ,remove-jumps ,interp-x86-1)
-    ("patch instructions" ,patch-instructions ,interp-x86-1)
-    ("prelude-and-conclusion" ,prelude-and-conclusion ,interp-x86-1)
+    ("shrink" ,shrink ,interp-Lvec ,type-check-Lvec)
+    ("uniquify" ,uniquify ,interp-Lvec ,type-check-Lvec)
+    ("uncover get!" ,uncover-get! ,interp-Lvec ,type-check-Lvec)
+    ;("remove complex opera*" ,remove-complex-opera* ,interp-Lwhile ,type-check-Lwhile)
+    ;("explicate control" ,explicate-control ,interp-Cwhile ,type-check-Cwhile)
+    ;("instruction selection" ,select-instructions ,interp-pseudo-x86-1)
+    ;("uncover live" ,uncover-live ,interp-pseudo-x86-1)
+    ;("build interference" ,build-interference ,interp-pseudo-x86-1)
+    ;("allocate registers" ,allocate-registers ,interp-x86-1)
+    ;("remove jumps" ,remove-jumps ,interp-x86-1)
+    ;("patch instructions" ,patch-instructions ,interp-x86-1)
+    ;("prelude-and-conclusion" ,prelude-and-conclusion ,interp-x86-1)
     ))

@@ -2,7 +2,7 @@
 #lang racket
 
 (require "utilities.rkt")
-(require "interp-Lwhile.rkt")
+(require "interp-Lvec.rkt")
 (require "compiler.rkt")
 (debug-level 1)
 (AST-output-syntax 'concrete-syntax)
@@ -23,7 +23,7 @@
          all-tests)))
 
 ;; The following tests the intermediate-language outputs of the passes.
-(interp-tests "while" #f compiler-passes interp-Lwhile "while_test" (tests-for "while"))
+(interp-tests "vectors" #f compiler-passes interp-Lvec "vectors_test" (tests-for "vectors"))
 
 ;; The following tests the final x86 code.
-(compiler-tests "while" #f compiler-passes "while_test" (tests-for "while"))
+;;(compiler-tests "vectors" #f compiler-passes "vectors_test" (tests-for "vectors"))
