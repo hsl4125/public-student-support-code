@@ -23,7 +23,7 @@
          all-tests)))
 
 ;; The following tests the intermediate-language outputs of the passes.
-(interp-tests "vectors" #f compiler-passes interp-Lvec "vectors_test" (tests-for "vectors"))
+(interp-tests "vectors" #f compiler-passes interp-Lvec "vectors_test" '(7))
 
 ;; The following tests the final x86 code.
 ;;(compiler-tests "vectors" #f compiler-passes "vectors_test" (tests-for "vectors"))

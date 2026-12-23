@@ -2,6 +2,7 @@
 (require racket/set racket/stream)
 (require racket/fixnum)
 (require "interp-Lvec.rkt")
+(require "interp-Lvec-prime.rkt")
 (require "interp-Cvec.rkt")
 (require "interp.rkt")
 (require "type-check-Lvec.rkt")
@@ -125,6 +126,89 @@
     [_ (error "uniquify unhandled case" p)]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Expose Allocation
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(define (check-heap-size bytes)
+  (Prim '<
+        (list (Prim '+ (list (GlobalValue 'free_ptr)
+                             (Int bytes)))
+              (GlobalValue 'fromspace_end))))
+
+(define (let-chain bindings body)
+  (match bindings
+    ['() body]
+    [(cons binding rest)
+     (Let (car binding)
+          (cdr binding)
+          (let-chain rest body))]))
+
+(define (expose-alloc-vector es type)
+  (define len (length es))
+  (define bytes (+ 8 (* len 8)))
+  (define init-bindings
+    (for/list ([e (in-list es)])
+      (cons (gensym 'vecinit)
+            (expose-alloc-exp e))))
+  (define v (gensym 'alloc-vec))
+  (define init-sets
+    (for/list ([binding (in-list init-bindings)]
+               [i (in-naturals)])
+      (cons (gensym 'vecset)
+            (Prim 'vector-set!
+                  (list (Var v)
+                        (Int i)
+                        (Var (car binding)))))))
+  (define allocate-and-init
+    (Let v
+         (Allocate len type)
+         (let-chain init-sets (Var v))))
+  (define check-heap-and-collect
+    (Let (gensym 'collect)
+         (If (check-heap-size bytes)
+             (Void)
+             (Collect bytes))
+         allocate-and-init))
+  (let-chain init-bindings check-heap-and-collect))
+
+(define (expose-alloc-exp e)
+  (match e
+    [(Var x) (Var x)]
+    [(Int n) (Int n)]
+    [(Bool b) (Bool b)]
+    [(Void) (Void)]
+    [(GetBang x) (GetBang x)]
+    [(Let x exp body)
+     (Let x (expose-alloc-exp exp)
+          (expose-alloc-exp body))]
+    [(If cnd thn els)
+     (If (expose-alloc-exp cnd)
+         (expose-alloc-exp thn)
+         (expose-alloc-exp els))]
+    [(SetBang x rhs)
+     (SetBang x (expose-alloc-exp rhs))]
+    [(Begin es body)
+     (Begin (map expose-alloc-exp es)
+            (expose-alloc-exp body))]
+    [(WhileLoop cnd body)
+     (WhileLoop (expose-alloc-exp cnd)
+                (expose-alloc-exp body))]
+    ;; type-check-Lvec-has-type:
+    ;;    (Prim 'vector _) -> (HasType (Prim 'vector es) type)
+    [(HasType (Prim 'vector es) type)
+     (expose-alloc-vector es type)]
+    [(Prim op es)
+     (Prim op (map expose-alloc-exp es))]
+    [_ (error "expose-allocation-exp unhandled case" e)]))
+
+;; expose-allocation : Ltup -> Lalloc
+(define (expose-allocation p)
+  (match p
+    [(Program info e)
+     (Program info (expose-alloc-exp e))]
+    [_ (error "expose-allocation unhandled case" p)]))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Uncover Get
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -152,6 +236,9 @@
      (set-union exp-s (collect-set! body))]
     [(WhileLoop cnd body)
      (set-union (collect-set! cnd) (collect-set! body))]
+    [(Collect _size) (set)]
+    [(Allocate _size _type) (set)]
+    [(GlobalValue _name) (set)]
     [(Void) (set)]
     [_ (error "collect-set! unhandled case" e)]))
 
@@ -178,6 +265,9 @@
      (Begin (map recur es) (recur body))]
     [(WhileLoop cnd body)
      (WhileLoop (recur cnd) (recur body))]
+    [(Collect size) (Collect size)]
+    [(Allocate size type) (Allocate size type)]
+    [(GlobalValue name) (GlobalValue name)]
     [(Void) (Void)]
     [_ (error "uncover-get!-exp unhandled case" e)]))
 
@@ -1245,8 +1335,9 @@
   `(
     ;; Uncomment the following passes as you finish them.
     ("shrink" ,shrink ,interp-Lvec ,type-check-Lvec)
-    ("uniquify" ,uniquify ,interp-Lvec ,type-check-Lvec)
-    ("uncover get!" ,uncover-get! ,interp-Lvec ,type-check-Lvec)
+    ("uniquify" ,uniquify ,interp-Lvec ,type-check-Lvec-has-type)
+    ("expose allocation" ,expose-allocation ,interp-Lvec-prime ,type-check-Lvec)
+    ("uncover get!" ,uncover-get! ,interp-Lvec-prime ,type-check-Lvec)
     ;("remove complex opera*" ,remove-complex-opera* ,interp-Lwhile ,type-check-Lwhile)
     ;("explicate control" ,explicate-control ,interp-Cwhile ,type-check-Cwhile)
     ;("instruction selection" ,select-instructions ,interp-pseudo-x86-1)
