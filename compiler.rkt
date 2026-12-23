@@ -292,6 +292,15 @@
     [(Bool b) (values (Bool b) '())]
     [(Void) (values (Void) '())]
     [(Prim 'read '()) (values (Var new-tmp) (list (cons new-tmp (Prim 'read '()))))]
+    [(Allocate size type)
+     (values (Var new-tmp)
+             (list (cons new-tmp (Allocate size type))))]
+    [(GlobalValue x)
+     (values (Var new-tmp)
+             (list (cons new-tmp (GlobalValue x))))]
+    [(Collect size)
+     (values (Var new-tmp)
+             (list (cons new-tmp (Collect size))))]
     [(Let x rhs body)
      (define new-rhs (rco-exp rhs))
      (define-values (new-body body-bindings) (rco-atom body))
@@ -319,6 +328,7 @@
     [(WhileLoop cnd body)
      (values (Var new-tmp)
              (list (cons new-tmp (WhileLoop (rco-exp cnd) (rco-exp body)))))]
+
     [_ (error "rco-atom unhandled case" e)])
   )
 
@@ -330,6 +340,12 @@
     [(Bool b) (Bool b)]
     [(Void) (Void)]
     [(Prim 'read '()) (Prim 'read '())]
+    [(Allocate size type)
+     (Allocate size type)]
+    [(GlobalValue x)
+     (GlobalValue x)]
+    [(Collect size)
+     (Collect size)]
     [(Prim op es)
      (define-values (atoms bindings)
        (for/fold ([atoms '()] [bindings '()])
@@ -354,9 +370,10 @@
      (Begin (map rco-exp es) (rco-exp body))]
     [(WhileLoop cnd body)
      (WhileLoop (rco-exp cnd) (rco-exp body))]
+
     [_ (error "rco-exp unhandled case" e)]))
 
-;; remove-complex-opera* : Lwhile^mon -> Lwhile^mon
+;; remove-complex-opera* : Lalloc -> Lalloc^mon
 (define (remove-complex-opera* p)
   (match p
     [(Program info e) (Program info (rco-exp e))]
@@ -1338,7 +1355,7 @@
     ("uniquify" ,uniquify ,interp-Lvec ,type-check-Lvec-has-type)
     ("expose allocation" ,expose-allocation ,interp-Lvec-prime ,type-check-Lvec)
     ("uncover get!" ,uncover-get! ,interp-Lvec-prime ,type-check-Lvec)
-    ;("remove complex opera*" ,remove-complex-opera* ,interp-Lwhile ,type-check-Lwhile)
+    ("remove complex opera*" ,remove-complex-opera* ,interp-Lvec-prime ,type-check-Lvec)
     ;("explicate control" ,explicate-control ,interp-Cwhile ,type-check-Cwhile)
     ;("instruction selection" ,select-instructions ,interp-pseudo-x86-1)
     ;("uncover live" ,uncover-live ,interp-pseudo-x86-1)
