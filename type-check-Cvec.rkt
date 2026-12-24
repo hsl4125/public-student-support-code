@@ -16,10 +16,11 @@
       (define (recur e) (send this free-vars-exp e))
       (match e
         [(HasType e t) (recur e)]
+        [(Collect size) (set)]
         [(Allocate size ty) (set)]
         [(GlobalValue name) (set)]
         [else (super free-vars-exp e)]))
-        
+
     (define/override ((type-check-stmt env) s)
       (match s
         [(Collect size) (void)]
@@ -28,11 +29,11 @@
                      (exp-ready? rhs env))
          ((type-check-exp env) s)]
         [else ((super type-check-stmt env) s)]))
-    
+
     ))
 
 (define (type-check-Cvec p)
   (send (new type-check-Cvec-class) type-check-program p))
 
 
-  
+
