@@ -393,10 +393,18 @@
     [(Bool _) cont]
     [(Void) cont]
     [(GetBang _) cont]
+    [(GlobalValue _) cont]
+
+    [(Collect n)
+     (delay (Seq (Collect n) (force cont)))]
+    [(Allocate size type)
+     (delay (Seq (Allocate size type) (force cont)))]
 
     ;; read is effectful even when its result is discarded.
     [(Prim 'read '())
      (delay (Seq (Prim 'read '()) (force cont)))]
+    [(Prim 'vector-set! (list _atm1 (Int _n) _atm2))
+     (delay (Seq e (force cont)))]
     ;; All other primitives are pure.
     [(Prim _ _) cont]
     [(Let x rhs body)
@@ -444,7 +452,7 @@
                          (explicate-pred body thn els)))]
     [(Prim 'not (list e))
      (explicate-pred e els thn)]
-    [(Prim op es) #:when (memq op '(eq? <= < > >=))
+    [(Prim op es) #:when (memq op '(eq? <= < > >= vector-ref))
      (delay
        (IfStmt (Prim op es) (force (create-block thn))
                (force (create-block els))))]
@@ -502,6 +510,10 @@
      (explicate-effects es (explicate-tail body))]
     [(WhileLoop cnd body)
      (explicate-loop cnd body (delay (Return (Void))))]
+    [(Collect n)
+     (delay (Seq (Collect n) (delay (Return (Void)))))]
+    [(Prim 'vector-set! _)
+     (delay (Seq e (delay (Return (Void)))))]
     [_ (delay (Return e))]))
 
 (define basic-blocks '())
@@ -515,7 +527,7 @@
          (set! basic-blocks (cons (cons label t) basic-blocks))
          (Goto label))])))
 
-;; explicate-control : Lwhile^mon -> Cwhile
+;; explicate-control : Lalloc^mon -> Ctup
 (define (explicate-control p)
   (match p
     [(Program info e)
@@ -1356,7 +1368,7 @@
     ("expose allocation" ,expose-allocation ,interp-Lvec-prime ,type-check-Lvec)
     ("uncover get!" ,uncover-get! ,interp-Lvec-prime ,type-check-Lvec)
     ("remove complex opera*" ,remove-complex-opera* ,interp-Lvec-prime ,type-check-Lvec)
-    ;("explicate control" ,explicate-control ,interp-Cwhile ,type-check-Cwhile)
+    ("explicate control" ,explicate-control ,interp-Cvec ,type-check-Cvec)
     ;("instruction selection" ,select-instructions ,interp-pseudo-x86-1)
     ;("uncover live" ,uncover-live ,interp-pseudo-x86-1)
     ;("build interference" ,build-interference ,interp-pseudo-x86-1)
