@@ -736,7 +736,11 @@
     [(Instr 'popq (list dst))
      (set-union (set (Reg 'rsp) (offset-base-location dst)))]
     [(Callq _ n)
-     (define arg-passed-reg (list (Reg 'rdi) (Reg 'rsi) (Reg 'rdx) (Reg 'rcx) (Reg 'r8) (Reg 'r9)))
+     ;(define arg-passed-reg (list (Reg 'rdi) (Reg 'rsi) (Reg 'rdx) (Reg 'rcx) (Reg 'r8) (Reg 'r9)))
+     ;(list->set (take arg-passed-reg n))]
+     (define arg-passed-reg
+       (for/list ([r (in-vector arg-registers)])
+         (Reg r)))
      (list->set (take arg-passed-reg n))]
     [(Retq)
      (set (Reg 'rsp))]
@@ -765,7 +769,9 @@
     [(Instr 'popq (list dst))
      (set-union (set (Reg 'rsp)) (written-location dst))]
     [(Callq _ _)
-     (set (Reg 'rax) (Reg 'rcx) (Reg 'rdx) (Reg 'rsi) (Reg 'rdi) (Reg 'r8) (Reg 'r9) (Reg 'r10) (Reg 'r11))]
+     ;(set (Reg 'rax) (Reg 'rcx) (Reg 'rdx) (Reg 'rsi) (Reg 'rdi) (Reg 'r8) (Reg 'r9) (Reg 'r10) (Reg 'r11))
+     (for/set ([r (in-set caller-save)])
+       (Reg r))]
     [(Retq)
      (set (Reg 'rsp))]
     [(Instr 'xorq (list _ dst))
@@ -801,7 +807,7 @@
            (loop (append (in-neighbors G node) rest)
                  (hash-set mapping node output)))])))
 
-;; uncover-live : x86var^while -> x86var^while
+;; uncover-live : x86Global -> x86Global
 (define (uncover-live p)
   (match p
     [(X86Program info blocks)
@@ -1431,7 +1437,7 @@
     ("remove complex opera*" ,remove-complex-opera* ,interp-Lvec-prime ,type-check-Lvec)
     ("explicate control" ,explicate-control ,interp-Cvec ,type-check-Cvec)
     ("instruction selection" ,select-instructions ,interp-pseudo-x86-2)
-    ;("uncover live" ,uncover-live ,interp-pseudo-x86-1)
+    ("uncover live" ,uncover-live ,interp-pseudo-x86-2)
     ;("build interference" ,build-interference ,interp-pseudo-x86-1)
     ;("allocate registers" ,allocate-registers ,interp-x86-1)
     ;("remove jumps" ,remove-jumps ,interp-x86-1)
