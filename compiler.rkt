@@ -586,6 +586,53 @@
      (list (Instr 'cmpq (list (select-instr-atm atm2) (select-instr-atm atm1)))
            (Instr 'set (list (cc cmp) (Reg 'al)))
            (Instr 'movzbq (list (Reg 'al) lhs)))]
+    [(Prim 'vector-set! (list tup (Int nth) rhs))
+     (list (Instr 'movq (list (select-instr-atm tup) (Reg 'r11)))
+           (Instr 'movq (list (select-instr-atm rhs) (Deref 'r11 (* 8 (add1 nth)))))
+           (Instr 'movq (list (Imm 0) lhs)))]
+    [(Prim 'vector-ref (list tup (Int nth)))
+     (list (Instr 'movq (list (select-instr-atm tup) (Reg 'r11)))
+           (Instr 'movq (list (Deref 'r11 (* 8 (add1 nth))) lhs)))]
+    [(Prim 'vector-length (list tup))
+     (list (Instr 'movq (list (select-instr-atm tup) (Reg 'r11)))
+           (Instr 'movq (list (Deref 'r11 0) (Reg 'r11)))
+           (Instr 'sarq (list (Imm 1) (Reg 'r11)))
+           (Instr 'andq (list (Imm 63) (Reg 'r11)))
+           (Instr 'movq (list (Reg 'r11) lhs)))]
+    [(Collect size)
+     (list (Instr 'movq (list (Reg 'r15) (Reg 'rdi)))
+           (Instr 'movq (list (Imm size) (Reg 'rsi)))
+           (Callq 'collect 1)
+           (Instr 'movq (list (Imm 0) lhs)))]
+    [(Allocate len type)
+     (define bytes (* 8 (add1 len)))
+     (define (vector-tag ty)
+       (match ty
+         [`(Vector ,types ...)
+          (define len (length types))
+          (for/fold ([tag (bitwise-ior 1 (arithmetic-shift len 1))])
+                    ([field-type (in-list types)]
+                     [i (in-naturals)])
+            (if (pointer-type? field-type)
+                (bitwise-ior tag
+                             (arithmetic-shift 1 (+ i 7)))
+                tag))]
+         [_
+          (error 'vector-tag "expected Vector type, got ~a" ty)]))
+     (define (pointer-type? ty)
+       (match ty
+         [`(Vector ,_ ...) #t]
+         ['Integer #f]
+         ['Boolean #f]
+         ['Void #f]
+         [_ #f]))
+     (define tag (vector-tag type))
+     (list (Instr 'movq (list (Global 'free_ptr) (Reg 'r11)))
+           (Instr 'addq (list (Imm bytes) (Global 'free_ptr)))
+           (Instr 'movq (list (Imm tag) (Deref 'r11 0)))
+           (Instr 'movq (list (Reg 'r11) lhs)))]
+    [(GlobalValue x)
+     (list (Instr 'movq (list (Global x) lhs)))]
     [_ (error "select-instr-assign" rhs)]))
 
 (define (select-instr-stmt stmt)
@@ -596,10 +643,17 @@
      (list (Instr 'addq (list (select-instr-atm atm2) (Var lhs))))]
     [(Assign (Var lhs) (Prim 'not (list (Var x)))) #:when (equal? lhs x)
      (list (Instr 'xorq (list (Imm 1) (Var lhs))))]
-    [(Assign lhs rhs)
-     (select-instr-assign lhs rhs)]
     [(Prim 'read '())
      (list (Callq 'read_int 0))]
+    [(Collect size)
+     (list (Instr 'movq (list (Reg 'r15) (Reg 'rdi)))
+           (Instr 'movq (list (Imm size) (Reg 'rsi)))
+           (Callq 'collect 1))]
+    [(Prim 'vector-set! (list tup (Int nth) rhs))
+     (list (Instr 'movq (list (select-instr-atm tup) (Reg 'r11)))
+           (Instr 'movq (list (select-instr-atm rhs) (Deref 'r11 (* 8 (add1 nth))))))]
+    [(Assign lhs rhs)
+     (select-instr-assign lhs rhs)]
     [_ (error "select-instr-stmt" stmt)]))
 
 (define (select-instr-tail tail)
@@ -619,9 +673,16 @@
      (list (Instr 'cmpq (list (select-instr-atm atm2) (select-instr-atm atm1)))
            (JmpIf (cc cmp) label1)
            (Jmp label2))]
+    [(IfStmt (Prim 'vector-ref (list tup nth)) (Goto label1) (Goto label2))
+     (define e (Prim 'vector-ref (list tup nth)))
+     (append (select-instr-assign (Reg 'rax) e)
+             (list (Instr 'cmpq (list (Imm 1) (Reg 'rax)))
+                   (JmpIf 'e label1)
+                   (Jmp label2)
+                   ))]
     [_ (error "select-instr-tail unhandled case" tail)]))
 
-;; select-instructions : Cwhile -> x86var^while
+;; select-instructions : Ctup -> x86Global
 (define (select-instructions p)
   (match p
     [(CProgram info blocks)
@@ -1369,7 +1430,7 @@
     ("uncover get!" ,uncover-get! ,interp-Lvec-prime ,type-check-Lvec)
     ("remove complex opera*" ,remove-complex-opera* ,interp-Lvec-prime ,type-check-Lvec)
     ("explicate control" ,explicate-control ,interp-Cvec ,type-check-Cvec)
-    ;("instruction selection" ,select-instructions ,interp-pseudo-x86-1)
+    ("instruction selection" ,select-instructions ,interp-pseudo-x86-2)
     ;("uncover live" ,uncover-live ,interp-pseudo-x86-1)
     ;("build interference" ,build-interference ,interp-pseudo-x86-1)
     ;("allocate registers" ,allocate-registers ,interp-x86-1)
