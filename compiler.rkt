@@ -877,17 +877,21 @@
 ;; Build Interference
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; build-interference : x86var^while -> x86var^while
+;; build-interference : x86Global -> x86Global
 (define (build-interference p)
   (match p
     [(X86Program info blocks)
      (define graph (undirected-graph '()))
 
-     (define (init-vertices instrs live-after)
-       (define (add-vertex-if-absent! vertex)
-         (unless (has-vertex? graph vertex)
-           (add-vertex! graph vertex)))
+     (define (add-vertex-if-absent! vertex)
+       (unless (has-vertex? graph vertex)
+         (add-vertex! graph vertex)))
 
+     (define callee-save-locs
+       (for/set ([r (in-set (callee-save-for-alloc))])
+         (Reg r)))
+
+     (define (init-vertices instrs live-after)
        (for* ([lafter (in-list live-after)]
               [v (in-set lafter)])
          (add-vertex-if-absent! v))
@@ -897,28 +901,54 @@
            (add-vertex-if-absent! v))))
 
      (define (build-interference-graph instrs live-after)
+       (define locals-types (dict-ref info 'locals-types))
+       (define (tuple-type? t)
+         (match t
+           [`(Vector ,_ ...) #t]
+           [_ #f]))
+       (define tuple-vars
+         (for/set ([(x t) (in-dict locals-types)]
+                   #:when (tuple-type? t))
+           x))
        (for ([instr (in-list instrs)]
              [lafter (in-list live-after)])
          (match instr
            ;; 1. If instruction Ik is a move/movzbq instruction of the form movq s, d,
            ;; then for every v ∈ Lafter (k) ,if v ̸= d and v ̸= s ,add the edge (d ,v).
-           [(Instr mv (list src dst)) #:when (memq mv '(movq movzbq))
+           [(Instr mv (list src dst))
+            #:when (memq mv '(movq movzbq))
+            #:when (or (Var? dst) (Reg? dst))
             (for ([v (in-set lafter)])
               (when (and (not (equal? v src))
                          (not (equal? v dst)))
                 (add-edge! graph dst v)))]
+
            ;; 2. For any other instruction Ik, for every d ∈ W(k) and every v ∈ Lafter(k),
            ;; if v ̸= d, add the edge (d ,v)
            [_
-            (define w (W instr))
-            (for* ([d (in-set w)]
+            (for* ([d (in-set (W instr))]
                    [v (in-set lafter)])
               (when (not (equal? d v))
-                (add-edge! graph d v)))])))
+                (add-edge! graph d v)))
+
+            ;; (Callq 'collect _)
+            (define Callq-Collect? (and (Callq? instr)
+                                        (eq? (Callq-target instr) 'collect)))
+            ;; adding interference edges between the call-live tuple-typed variables and
+            ;; all the callee-saved registers
+            (when Callq-Collect?
+              (for* ([v (in-set lafter)]
+                     #:when (and (Var? v)
+                                 (set-member? tuple-vars (Var-name v)))
+                     [r (in-set callee-save-locs)])
+                (add-edge! graph v r)))])))
 
      (for ([block (in-dict-values blocks)])
        (match-define (Block block-info instrs) block)
        (init-vertices instrs (dict-ref block-info 'live-after)))
+
+     (for ([r (in-set callee-save-locs)])
+       (add-vertex-if-absent! r))
 
      (for ([block (in-dict-values blocks)])
        (match-define (Block block-info instrs) block)
@@ -1438,7 +1468,7 @@
     ("explicate control" ,explicate-control ,interp-Cvec ,type-check-Cvec)
     ("instruction selection" ,select-instructions ,interp-pseudo-x86-2)
     ("uncover live" ,uncover-live ,interp-pseudo-x86-2)
-    ;("build interference" ,build-interference ,interp-pseudo-x86-1)
+    ("build interference" ,build-interference ,interp-pseudo-x86-2)
     ;("allocate registers" ,allocate-registers ,interp-x86-1)
     ;("remove jumps" ,remove-jumps ,interp-x86-1)
     ;("patch instructions" ,patch-instructions ,interp-x86-1)
