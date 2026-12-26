@@ -1410,7 +1410,7 @@
 ;; Patch Instructions
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; patch-instructions : x86var^while -> x86while
+;; patch-instructions : x86Global -> x86Global
 (define (patch-instructions p)
   (match p
     [(X86Program info blocks)
@@ -1423,15 +1423,15 @@
              [(Instr 'movq (list src dst)) #:when (equal? src dst)
               '()]
              ;; op: movq, addq, subq
-             [(Instr op (list (Deref 'rbp offset1) (Deref 'rbp offset2)))
+             [(Instr op (list (Deref r1 offset1) (Deref r2 offset2)))
               #:when (memq op '(movq addq subq cmpq))
-              (list (Instr 'movq (list (Deref 'rbp offset1) (Reg 'rax)))
-                    (Instr op (list (Reg 'rax) (Deref 'rbp offset2))))]
-             [(Instr op (list (Imm n) (Deref 'rbp offset)))
+              (list (Instr 'movq (list (Deref r1 offset1) (Reg 'rax)))
+                    (Instr op (list (Reg 'rax) (Deref r2 offset2))))]
+             [(Instr op (list (Imm n) (Deref r offset)))
               #:when (and (memq op '(movq addq subq cmpq))
                           (or (< n INT32-MIN) (> n INT32-MAX)))
               (list (Instr 'movq (list (Imm n) (Reg 'rax)))
-                    (Instr op (list (Reg 'rax) (Deref 'rbp offset))))]
+                    (Instr op (list (Reg 'rax) (Deref r offset))))]
              ;; Do not use rax as scratch: r may be %rax itself (e.g. (+ (read) big-imm)),
              ;; which would become movq $n,%rax; addq %rax,%rax. r11 is not one of the
              ;; allocatable registers, and the movq/addq pair is adjacent (no call),
@@ -1515,6 +1515,6 @@
     ("build interference" ,build-interference ,interp-pseudo-x86-2)
     ("allocate registers" ,allocate-registers ,interp-x86-2)
     ("remove jumps" ,remove-jumps ,interp-x86-2)
-    ;("patch instructions" ,patch-instructions ,interp-x86-1)
+    ("patch instructions" ,patch-instructions ,interp-x86-2)
     ;("prelude-and-conclusion" ,prelude-and-conclusion ,interp-x86-1)
     ))
