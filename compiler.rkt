@@ -1347,7 +1347,7 @@
 ;; Remove Jumps
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; remove-jumps : x86var^while -> x86while
+;; remove-jumps : x86Global -> x86Global
 (define (remove-jumps p)
   (match p
     [(X86Program info blocks)
@@ -1514,7 +1514,7 @@
     ("uncover live" ,uncover-live ,interp-pseudo-x86-2)
     ("build interference" ,build-interference ,interp-pseudo-x86-2)
     ("allocate registers" ,allocate-registers ,interp-x86-2)
-    ;("remove jumps" ,remove-jumps ,interp-x86-1)
+    ("remove jumps" ,remove-jumps ,interp-x86-2)
     ;("patch instructions" ,patch-instructions ,interp-x86-1)
     ;("prelude-and-conclusion" ,prelude-and-conclusion ,interp-x86-1)
     ))
