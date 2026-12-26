@@ -1208,11 +1208,6 @@
           v
           best)))
 
-  (define (trans-colors c)
-    (if (< c (num-registers-for-alloc))
-        (Reg (color->register c))
-        (Deref 'rbp (* -8 (- c (sub1 (num-registers-for-alloc)))))))
-
   ;; Initialize the buckets and pre-color the reserved registers; this
   ;; raises the saturation of their uncolored neighbors.
   (for ([v (in-list vertices)])
@@ -1235,9 +1230,68 @@
       (loop)))
   (for/hash ([(v c) (in-hash assigned)]
              #:when (Var? v))
-    (values v (trans-colors c))))
+    (values v c)))
 
-;; allocate-registers : x86var^while -> x86while
+;; assign-locations : (hashof Var integer) (dictof symbol type)
+;;   -> (values (hashof Var location) (listof Reg) count-of-normal-slots count-of-root-slots)
+;;
+;; Convert the abstract colors from graph-color into concrete x86 operands.
+;; Stack slots are allocated per stack color (so variables that share a
+;; stack color share a slot), separately for the ordinary stack and the
+;; root stack.
+(define (assign-locations colors locals-types)
+  (define k (num-registers-for-alloc))
+  (define (tuple-type? t)
+    (match t
+      [`(Vector ,_ ...) #t]
+      [_ #f]))
+  (define (tuple-var? v)
+    (tuple-type? (dict-ref locals-types (Var-name v) #f)))
+
+  (define used-callee
+    (for/set ([(_v c) (in-hash colors)]
+              #:when (and (< c k)
+                          (set-member? callee-save (color->register c))))
+      (Reg (color->register c))))
+
+  (define normal-colors
+    (for/set ([(v c) (in-hash colors)]
+              #:when (and (>= c k)
+                          (not (tuple-var? v))))
+      c))
+  (define root-colors
+    (for/set ([(v c) (in-hash colors)]
+              #:when (and (>= c k)
+                          (tuple-var? v)))
+      c))
+
+  ;; Saved callee-saved registers occupy -8 .. -8C(%rbp), so ordinary
+  ;; stack spill slots must be placed below them (shifted down by 8C).
+  ;; The root stack uses its own %r15 base and is not shifted.
+  (define 8C (* 8 (set-count used-callee)))
+  (define normal-color->loc
+    (for/hash ([(c i) (in-indexed (sort (set->list normal-colors) <))])
+      (values c (Deref 'rbp (- (* -8 (add1 i)) 8C)))))
+  (define root-color->loc
+    (for/hash ([(c i) (in-indexed (sort (set->list root-colors) <))])
+      (values c (Deref rootstack-reg (* -8 (add1 i))))))
+
+  (define var->locs
+    (for/hash ([(v c) (in-hash colors)])
+      (cond
+        [(< c k)
+         (values v (Reg (color->register c)))]
+        [(tuple-var? v)
+         (values v (hash-ref root-color->loc c))]
+        [else
+         (values v (hash-ref normal-color->loc c))])))
+
+  (values var->locs
+          (set->list used-callee)
+          (set-count normal-colors)
+          (set-count root-colors)))
+
+;; allocate-registers : x86Global -> x86Global
 (define (allocate-registers p)
   (match p
     [(X86Program info blocks)
@@ -1254,32 +1308,22 @@
                 (dict-count colors))
        (error "locals-types and colors have different counts"))
 
-     (define-values (spills used_callee)
-       (for/fold ([spills (set)] [used_callee (set)])
-                 ([(_ loc) (in-hash colors)])
-         (match loc
-           [(Deref _ _)
-            (values (set-add spills loc) used_callee)]
-           [(Reg r) #:when (set-member? callee-save r)
-            (values spills (set-add used_callee loc))]
-           [_ (values spills used_callee)])))
-     (define info^ (dict-set info 'used_callee (set->list used_callee)))
+     (define-values (var->locs used-callee normal-slot-count root-slot-count)
+       (assign-locations colors locals-types))
 
-     ;; A = align (8S + 8C) − 8C
-     (define 8S (* 8 (set-count spills)))
-     (define 8C (* 8 (set-count used_callee)))
+     (define info^
+       (dict-set info 'used-callee used-callee))
+     ;; A = align (8S + 8C) - 8C
+     (define 8S (* 8 normal-slot-count))
+     (define 8C (* 8 (length used-callee)))
      (define stack-space (- (align (+ 8S 8C) 16) 8C))
-     (define new-info (dict-set info^ 'stack-space stack-space))
+     (define info^^ (dict-set info^ 'stack-space stack-space))
+     (define new-info
+       (dict-set info^^ 'num-root-spills root-slot-count))
 
      (define (replace-var arg)
        (match arg
-         [(Var x)
-          (match (dict-ref colors (Var x))
-            ;; Spill slots must sit below the saved callee-saved registers
-            ;; (they occupy -8..-8C(%rbp)), so shift the graph-color offsets
-            ;; (which start at -8) down by 8C.
-            [(Deref r n) (Deref r (- n 8C))]
-            [loc loc])]
+         [(Var x) (dict-ref var->locs (Var x))]
          [_ arg]))
      (define (new-instrs instrs)
        (for/list ([instr instrs])
@@ -1425,14 +1469,14 @@
   (match p
     [(X86Program info blocks)
      (define stack-space (dict-ref info 'stack-space))
-     (define used_callee (dict-ref info 'used_callee))
+     (define used-callee (dict-ref info 'used-callee))
 
      (define save-callee
        (map (lambda (reg) (Instr 'pushq (list reg)))
-            used_callee))
+            used-callee))
      (define restore-callee
        (map (lambda (reg) (Instr 'popq (list reg)))
-            (reverse used_callee)))
+            (reverse used-callee)))
 
      (define prelude
        (Block '()
@@ -1469,7 +1513,7 @@
     ("instruction selection" ,select-instructions ,interp-pseudo-x86-2)
     ("uncover live" ,uncover-live ,interp-pseudo-x86-2)
     ("build interference" ,build-interference ,interp-pseudo-x86-2)
-    ;("allocate registers" ,allocate-registers ,interp-x86-1)
+    ("allocate registers" ,allocate-registers ,interp-x86-2)
     ;("remove jumps" ,remove-jumps ,interp-x86-1)
     ;("patch instructions" ,patch-instructions ,interp-x86-1)
     ;("prelude-and-conclusion" ,prelude-and-conclusion ,interp-x86-1)
