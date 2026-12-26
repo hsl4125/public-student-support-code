@@ -26,4 +26,4 @@
 (interp-tests "vectors" #f compiler-passes interp-Lvec-prime "vectors_test" (tests-for "vectors"))
 
 ;; The following tests the final x86 code.
-;;(compiler-tests "vectors" #f compiler-passes "vectors_test" (tests-for "vectors"))
+(compiler-tests "vectors" #f compiler-passes "vectors_test" (tests-for "vectors"))

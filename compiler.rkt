@@ -1464,12 +1464,22 @@
 ;; Prelude and Conclusion
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; prelude-and-conclusion : x86while -> x86while
+;; prelude-and-conclusion : x86Global -> x86Global
 (define (prelude-and-conclusion p)
   (match p
     [(X86Program info blocks)
      (define stack-space (dict-ref info 'stack-space))
      (define used-callee (dict-ref info 'used-callee))
+     (define num-root-spills (dict-ref info 'num-root-spills))
+
+     (define init-root-space 65536)
+     (define used-root-space (* 8 num-root-spills))
+
+     ;; Zero all newly allocated root-stack slots before any collect call
+     ;; can observe them.
+     (define zero-root-slots
+       (for/list ([i (in-range num-root-spills)])
+         (Instr 'movq (list (Imm 0) (Deref 'r15 (* 8 i))))))
 
      (define save-callee
        (map (lambda (reg) (Instr 'pushq (list reg)))
@@ -1478,16 +1488,28 @@
        (map (lambda (reg) (Instr 'popq (list reg)))
             (reverse used-callee)))
 
+     (define init-root-stack
+       (append (list (Instr 'movq (list (Imm init-root-space) (Reg 'rdi)))
+                     (Instr 'movq (list (Imm init-root-space) (Reg 'rsi)))
+                     (Callq 'initialize 2)
+                     ;; Set up the root stack for main.
+                     (Instr 'movq (list (Global 'rootstack_begin)
+                                        (Reg 'r15))))
+               zero-root-slots
+               (list (Instr 'addq (list (Imm used-root-space) (Reg 'r15))))))
+
      (define prelude
        (Block '()
               (append (list (Instr 'pushq (list (Reg 'rbp)))
                             (Instr 'movq (list (Reg 'rsp) (Reg 'rbp))))
                       save-callee
-                      (list (Instr 'subq (list (Imm stack-space) (Reg 'rsp)))
-                            (Jmp 'start)))))
+                      (list (Instr 'subq (list (Imm stack-space) (Reg 'rsp))))
+                      init-root-stack
+                      (list (Jmp 'start)))))
      (define conclusion
        (Block '()
-              (append (list (Instr 'addq (list (Imm stack-space) (Reg 'rsp))))
+              (append (list (Instr 'addq (list (Imm stack-space) (Reg 'rsp)))
+                            (Instr 'subq (list (Imm used-root-space) (Reg 'r15))))
                       restore-callee
                       (list (Instr 'popq (list (Reg 'rbp)))
                             (Retq)
@@ -1516,5 +1538,5 @@
     ("allocate registers" ,allocate-registers ,interp-x86-2)
     ("remove jumps" ,remove-jumps ,interp-x86-2)
     ("patch instructions" ,patch-instructions ,interp-x86-2)
-    ;("prelude-and-conclusion" ,prelude-and-conclusion ,interp-x86-1)
+    ("prelude-and-conclusion" ,prelude-and-conclusion ,interp-x86-2)
     ))

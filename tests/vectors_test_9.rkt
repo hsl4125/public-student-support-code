@@ -1,0 +1,7 @@
+(let ([a (vector 10 1)])
+  (let ([b (vector 11 2)])
+    (let ([c (vector 12 3)])
+      (let ([d (vector 9 4)])
+        (+ (vector-ref a 0)
+           (+ (vector-ref b 0)
+              (+ (vector-ref c 0) (vector-ref d 0))))))))
