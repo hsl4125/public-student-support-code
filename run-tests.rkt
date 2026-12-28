@@ -2,10 +2,11 @@
 #lang racket
 
 (require "utilities.rkt")
-(require "interp-Lvec-prime.rkt")
+(require "type-check-Lstruct.rkt")
+(require "interp-Lstruct.rkt")
 (require "compiler.rkt")
 (debug-level 1)
-(AST-output-syntax 'concrete-syntax)
+;;(AST-output-syntax 'concrete-syntax)
 
 ;; all the files in the tests/ directory with extension ".rkt".
 (define all-tests
@@ -23,7 +24,7 @@
          all-tests)))
 
 ;; The following tests the intermediate-language outputs of the passes.
-(interp-tests "vectors" #f compiler-passes interp-Lvec-prime "vectors_test" (tests-for "vectors"))
+(interp-tests "struct" type-check-Lstruct compiler-passes interp-Lstruct "struct_test" (tests-for "struct"))
 
 ;; The following tests the final x86 code.
-(compiler-tests "vectors" #f compiler-passes "vectors_test" (tests-for "vectors"))
+(compiler-tests "struct" type-check-Lstruct compiler-passes "struct_test" (tests-for "struct"))

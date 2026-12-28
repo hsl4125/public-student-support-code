@@ -57,6 +57,87 @@
     [(Program info e) (Program info (pe-exp e))]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Desugar Struct (trans to vector)
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(define (desugar-struct-exp e ctors accessors setters)
+  (define (recur x)
+    (desugar-struct-exp x ctors accessors setters))
+
+  (match e
+    [(Var _) e]
+    [(Int _) e]
+    [(Bool _) e]
+    [(Void) e]
+    [(Let x rhs body)
+     (Let x (recur rhs) (recur body))]
+    [(If cnd thn els)
+     (If (recur cnd) (recur thn) (recur els))]
+    [(Prim op es)
+     (Prim op (map recur es))]
+    [(SetBang x rhs)
+     (SetBang x (recur rhs))]
+    [(Begin es body)
+     (Begin (map recur es) (recur body))]
+    [(WhileLoop cnd body)
+     (WhileLoop (recur cnd) (recur body))]
+    [(Apply (Var x) args)
+     (define args^ (map recur args))
+     (cond
+       [(hash-has-key? ctors x)
+        (Prim 'vector args^)]
+       [(hash-has-key? accessors x)
+        (define idx (hash-ref accessors x))
+        (Prim 'vector-ref (list (car args^) (Int idx)))]
+       [(hash-has-key? setters x)
+        (define idx (hash-ref setters x))
+        (Prim 'vector-set! (list (car args^) (Int idx) (cadr args^)))]
+       [else
+        (error 'struct-to-vector "unknown struct operation ~a" e)])]
+    [_ (error 'struct-to-vector "unhandled expression ~a" e)]))
+
+(define (build-struct-tables defs)
+  (define constructor (make-hash))
+  (define accessors (make-hash))
+  (define setters (make-hash))
+
+  (for ([d (in-list defs)])
+    (match d
+      [(StructDef name fields)
+       (define parsed
+         (for/list ([f fields] [i (in-naturals)])
+           (match f
+             [`(,fname : ,ftype)
+              (list fname ftype i)]
+             [_ (error 'build-struct-tables "bad field ~a" f)])))
+
+       (hash-set! constructor name parsed)
+
+       (for ([entry parsed])
+         (match-define (list fname _ftype idx) entry)
+         (hash-set! accessors
+                    (string->symbol (format "~a-~a" name fname))
+                    idx)
+
+         (hash-set! setters
+                    (string->symbol (format "set-~a-~a!" name fname))
+                    idx))]
+      [_
+       (error 'build-struct-tables "unexpected definition ~a" d)]))
+  (values constructor accessors setters))
+
+(define (desugar-struct p)
+  (match p
+    [(ProgramDefsExp info defs body)
+     (define-values (ctors accessors setters)
+       (build-struct-tables defs))
+     (Program info (desugar-struct-exp body ctors accessors setters))]
+    [(Program _info _body)
+     p]
+    [_
+     (error "desugar-struct unhandled case" p)]))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Shrink
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -1526,6 +1607,7 @@
 (define compiler-passes
   `(
     ;; Uncomment the following passes as you finish them.
+    ("desugar struct" ,desugar-struct ,interp-Lvec ,type-check-Lvec)
     ("shrink" ,shrink ,interp-Lvec ,type-check-Lvec)
     ("uniquify" ,uniquify ,interp-Lvec ,type-check-Lvec-has-type)
     ("expose allocation" ,expose-allocation ,interp-Lvec-prime ,type-check-Lvec)

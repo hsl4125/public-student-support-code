@@ -43,8 +43,8 @@ Changelog:
 
 (require racket/pretty racket/match)
 (require (for-syntax racket))
-					;(require racket/async-channel)
-(require rackunit rackunit/text-ui );rackunit/gui
+;(require racket/async-channel)
+(require rackunit rackunit/text-ui) ;rackunit/gui
 (require (only-in ffi/unsafe get-ffi-obj _cprocedure _int _uint64 define-cstruct))
 
 (define (symbolic? e)
@@ -54,25 +54,26 @@ Changelog:
     [else
      (symbol? e)]))
 
+(provide type?)
 (provide debug-level AST-output-syntax at-debug-level? debug verbose copious
          map2 map3 b2i i2b
-         racket-id->c-id 
+         racket-id->c-id
          hash-union set-union*
-         fix while 
+         fix while
          label-name lookup extend-env make-dispatcher assert
          fun-call? indirect-call?
-         read-fixnum read-program 
-	 compile compile-file check-passes-suite interp-tests compiler-tests
+         read-fixnum read-program
+         compile compile-file check-passes-suite interp-tests compiler-tests
          compiler-tests-gui compiler-tests-suite
          use-minimal-set-of-registers!
-	 general-registers num-registers-for-alloc registers-for-alloc
+         general-registers num-registers-for-alloc registers-for-alloc
          caller-save callee-save caller-save-for-alloc callee-save-for-alloc
-	 arg-registers rootstack-reg register->color color->register
+         arg-registers rootstack-reg register->color color->register
          registers align byte-reg->full-reg print-by-type strip-has-type
-         make-lets dict-set-all dict-remove-all goto-label get-basic-blocks 
+         make-lets dict-set-all dict-remove-all goto-label get-basic-blocks
          symbol-append any-tag parse-program vector->set atm? fst
          print-x86 print-x86-class
-         
+
          (contract-out [struct Prim ((op symbol?) (arg* exp-list?))])
          (contract-out [struct Var ((name symbol?))])
          (contract-out [struct Int ((value fixnum?))])
@@ -109,11 +110,11 @@ Changelog:
                                      (type type?)
                                      (types type-list?))])
 
-         
-         #;(struct-out TagOf)
+
+         #; (struct-out TagOf)
          (struct-out Closure)
          (struct-out AssignedFree)
-           
+
          (contract-out [struct Assign ((lhs lhs?) (rhs exp?))])
          (contract-out [struct Seq ((fst stmt?) (snd tail?))])
          (contract-out [struct Return ((arg exp?))])
@@ -128,7 +129,7 @@ Changelog:
          (struct-out AllocateProxy)
          (contract-out [struct Call ((fun atm?) (arg* atm-list?))])
          (contract-out [struct TailCall ((fun atm?) (arg* atm-list?))])
-         
+
          (contract-out [struct Imm ((value integer?))]) ;; allow 64-bit
          (contract-out [struct Reg ((name symbol?))])
          (contract-out [struct Deref ((reg symbol?) (offset fixnum?))])
@@ -145,18 +146,18 @@ Changelog:
 
          (contract-out [struct JmpIf ((cnd symbol?) (target symbol?))])
          (contract-out [struct ByteReg ((name symbol?))])
-         
+
          (struct-out Tagged)
          (struct-out Function)
          (struct-out CFunction)
          (struct-out X86Function)
-         
+
          )
 
 ;; debug state is a nonnegative integer.
 ;; The easiest way to increment it is passing the -d option
 ;; to run-tests.rkt
-;; 0 none 
+;; 0 none
 ;; 1 trace passes in run-test
 ;; 2 debug macros
 ;; 3 verbose debugging
@@ -167,11 +168,11 @@ Changelog:
 ;; and change the number there.
 (define debug-level
   (make-parameter
-   0
-   (lambda (d)
-     (unless (exact-nonnegative-integer? d) 
-       (error 'debug-state "expected nonnegative-integer in ~a" d))
-     d)))
+    0
+    (lambda (d)
+      (unless (exact-nonnegative-integer? d)
+        (error 'debug-state "expected nonnegative-integer in ~a" d))
+      d)))
 ;; (debug-level 2)
 
 ;; Check to see if debug state is at least some level
@@ -198,21 +199,21 @@ Changelog:
             [lno (syntax-line stx)])
        #`(begin
            (printf "~a @ ~a:~a\n" label #,src #,lno)
-        (begin
-          (printf "~a:\n" 'value)
-          (pretty-print value)
-          #;(if (string? value)
-              (display value)
-              (pretty-display value))
-          (newline))
-        ...
-        (newline)))]))
+           (begin
+             (printf "~a:\n" 'value)
+             (pretty-print value)
+             #; (if (string? value)
+                    (display value)
+                    (pretty-display value))
+             (newline))
+           ...
+           (newline)))]))
 
 ;; This series of macros are used for debuging purposes
 ;; and print out
 (define-syntax-rule (define-debug-level name level)
-    (...
-     (define-syntax (name stx)
+  (...
+    (define-syntax (name stx)
       (syntax-case stx ()
         [(_ label value ...)
          #`(when (at-debug-level? level)
@@ -265,8 +266,8 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'Var)
-                 (lambda (obj) (list (Var-name obj))))])
+                  (lambda (obj) 'Var)
+                  (lambda (obj) (list (Var-name obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -276,14 +277,14 @@ Changelog:
                [(eq? (AST-output-syntax) 'abstract-syntax)
                 (csp ast port mode)]
                ))))])
-       
+
 (struct Int (value) #:transparent #:property prop:custom-print-quotable 'never
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'Int)
-                 (lambda (obj) (list (Int-value obj))))])
-       (lambda  (ast port mode)
+                  (lambda (obj) 'Int)
+                  (lambda (obj) (list (Int-value obj))))])
+       (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
                   (match ast
@@ -297,8 +298,8 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'Prim)
-                 (lambda (obj) (list (Prim-op obj) (Prim-arg* obj))))])
+                  (lambda (obj) 'Prim)
+                  (lambda (obj) (list (Prim-op obj) (Prim-arg* obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -323,10 +324,10 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'Let)
-                 (lambda (obj) (list (Let-var obj) (Let-rhs obj)
-                                     (Let-body obj))))])
-       (lambda ( ast port mode)
+                  (lambda (obj) 'Let)
+                  (lambda (obj) (list (Let-var obj) (Let-rhs obj)
+                                      (Let-body obj))))])
+       (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
                   (match ast
@@ -374,14 +375,14 @@ Changelog:
          (newline port)
          ]))))
 
-(struct WhileLoop (cnd body)  #:transparent #:property prop:custom-print-quotable 'never
+(struct WhileLoop (cnd body) #:transparent #:property prop:custom-print-quotable 'never
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'WhileLoop)
-                 (lambda (obj) (list (WhileLoop-cnd obj)
-                                     (WhileLoop-body obj))))])
-       (lambda ( ast port mode)
+                  (lambda (obj) 'WhileLoop)
+                  (lambda (obj) (list (WhileLoop-cnd obj)
+                                      (WhileLoop-body obj))))])
+       (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
                   (match ast
@@ -398,12 +399,12 @@ Changelog:
                 (csp ast port mode)]
                ))))])
 
-(struct SetBang (var rhs)  #:transparent #:property prop:custom-print-quotable 'never
+(struct SetBang (var rhs) #:transparent #:property prop:custom-print-quotable 'never
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'SetBang)
-                 (lambda (obj) (list (SetBang-var obj) (SetBang-rhs obj))))])
+                  (lambda (obj) 'SetBang)
+                  (lambda (obj) (list (SetBang-var obj) (SetBang-rhs obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -421,12 +422,12 @@ Changelog:
                 (csp ast port mode)]
                ))))])
 
-(struct GetBang (var)  #:transparent #:property prop:custom-print-quotable 'never
+(struct GetBang (var) #:transparent #:property prop:custom-print-quotable 'never
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'GetBang)
-                 (lambda (obj) (list (GetBang-var obj))))])
+                  (lambda (obj) 'GetBang)
+                  (lambda (obj) (list (GetBang-var obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -441,13 +442,13 @@ Changelog:
                 (csp ast port mode)]
                ))))])
 
-(struct Begin (es body)  #:transparent #:property prop:custom-print-quotable 'never
+(struct Begin (es body) #:transparent #:property prop:custom-print-quotable 'never
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'Begin)
-                 (lambda (obj) (list (Begin-es obj)
-                                     (Begin-body obj))))])
+                  (lambda (obj) 'Begin)
+                  (lambda (obj) (list (Begin-es obj)
+                                      (Begin-body obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -472,8 +473,8 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'Program)
-                 (lambda (obj) (list (Program-info obj) (Program-body obj))))])
+                  (lambda (obj) 'Program)
+                  (lambda (obj) (list (Program-info obj) (Program-body obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -490,16 +491,16 @@ Changelog:
                             (recur body port)])]))]
                [(eq? (AST-output-syntax) 'abstract-syntax)
                 (csp ast port mode)]
-                ))))])
+               ))))])
 
 (struct ProgramDefsExp (info def* body) #:transparent #:property prop:custom-print-quotable 'never
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'ProgramDefsExp)
-                 (lambda (obj) (list (ProgramDefsExp-info obj)
-                                     (ProgramDefsExp-def* obj)
-                                     (ProgramDefsExp-body obj))))])
+                  (lambda (obj) 'ProgramDefsExp)
+                  (lambda (obj) (list (ProgramDefsExp-info obj)
+                                      (ProgramDefsExp-def* obj)
+                                      (ProgramDefsExp-body obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -507,7 +508,7 @@ Changelog:
                     [(ProgramDefsExp info def* body)
                      (write-string "functions:" port)
                      (newline port)
-                     (for ([def def*]) (recur def port)(newline port))
+                     (for ([def def*]) (recur def port) (newline port))
                      (write-string "program:" port)
                      (newline port)
                      (recur body port)
@@ -520,10 +521,10 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'ProgramDefs)
-                 (lambda (obj) (list (ProgramDefs-info obj)
-                                     (ProgramDefs-def* obj)
-                                     )))])
+                  (lambda (obj) 'ProgramDefs)
+                  (lambda (obj) (list (ProgramDefs-info obj)
+                                      (ProgramDefs-def* obj)
+                                      )))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -533,7 +534,7 @@ Changelog:
                      (newline port)
                      (for ([def def*])
                        (recur def port)
-                       (newline port)(newline port))
+                       (newline port) (newline port))
                      ]))]
                [(eq? (AST-output-syntax) 'abstract-syntax)
                 (csp ast port mode)]
@@ -543,10 +544,10 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'X86ProgramDefs)
-                 (lambda (obj) (list (X86ProgramDefs-info obj)
-                                     (X86ProgramDefs-def* obj)
-                                     )))])
+                  (lambda (obj) 'X86ProgramDefs)
+                  (lambda (obj) (list (X86ProgramDefs-info obj)
+                                      (X86ProgramDefs-def* obj)
+                                      )))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -556,7 +557,7 @@ Changelog:
                      (newline port)
                      (for ([def def*])
                        (recur def port)
-                       (newline port)(newline port))
+                       (newline port) (newline port))
                      ]))]
                [(eq? (AST-output-syntax) 'abstract-syntax)
                 (csp ast port mode)]
@@ -568,9 +569,9 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'CProgram)
-                 (lambda (obj) (list (CProgram-info obj)
-                                     (CProgram-blocks obj))))])
+                  (lambda (obj) 'CProgram)
+                  (lambda (obj) (list (CProgram-info obj)
+                                      (CProgram-blocks obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -596,9 +597,9 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'X86Program)
-                 (lambda (obj) (list (X86Program-info obj)
-                                     (X86Program-blocks obj))))])
+                  (lambda (obj) 'X86Program)
+                  (lambda (obj) (list (X86Program-info obj)
+                                      (X86Program-blocks obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -623,8 +624,8 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'Bool)
-                 (lambda (obj) (list (Bool-value obj))))])
+                  (lambda (obj) 'Bool)
+                  (lambda (obj) (list (Bool-value obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -639,8 +640,8 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'If)
-                 (lambda (obj) (list (If-cnd obj) (If-thn obj) (If-els obj))))])
+                  (lambda (obj) 'If)
+                  (lambda (obj) (list (If-cnd obj) (If-thn obj) (If-els obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -651,10 +652,10 @@ Changelog:
                        (write-string " " port)
                        (recur cnd port)
                        (newline-and-indent port col)
-                       (write-string "   " port) ;; indent 
+                       (write-string "   " port) ;; indent
                        (recur thn port)
                        (newline-and-indent port col)
-                       (write-string "   " port) ;; indent 
+                       (write-string "   " port) ;; indent
                        (recur els port)
                        (write-string ")" port)
                        (newline-and-indent port col)
@@ -666,8 +667,8 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'Cast)
-                 (lambda (obj) (list (Cast-expr obj) (Cast-source obj) (Cast-target obj))))])
+                  (lambda (obj) 'Cast)
+                  (lambda (obj) (list (Cast-expr obj) (Cast-source obj) (Cast-target obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -689,9 +690,9 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'IfStmt)
-                 (lambda (obj) (list (IfStmt-cnd obj) (IfStmt-thn obj)
-                                     (IfStmt-els obj))))])
+                  (lambda (obj) 'IfStmt)
+                  (lambda (obj) (list (IfStmt-cnd obj) (IfStmt-thn obj)
+                                      (IfStmt-els obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -701,12 +702,12 @@ Changelog:
                        (write-string "if " port)
                        (recur cnd port)
                        (newline-and-indent port col)
-                       (write-string "   " port) ;; indent 
+                       (write-string "   " port) ;; indent
                        (recur thn port)
                        (newline-and-indent port col)
                        (write-string "else" port)
-                       (newline-and-indent port col)            
-                       (write-string "   " port) ;; indent 
+                       (newline-and-indent port col)
+                       (write-string "   " port) ;; indent
                        (recur els port)
                        )]))]
                [(eq? (AST-output-syntax) 'abstract-syntax)
@@ -717,8 +718,8 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'Void)
-                 (lambda (obj) (list)))])
+                  (lambda (obj) 'Void)
+                  (lambda (obj) (list)))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (match ast
@@ -732,8 +733,8 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'Apply)
-                 (lambda (obj) (list (Apply-fun obj) (Apply-arg* obj))))])
+                  (lambda (obj) 'Apply)
+                  (lambda (obj) (list (Apply-fun obj) (Apply-arg* obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -749,7 +750,7 @@ Changelog:
                [(eq? (AST-output-syntax) 'abstract-syntax)
                 (csp ast port mode)]
                ))))])
-           
+
 (define (write-type ty port)
   (match ty
     [`(Vector ,tys ...)
@@ -779,7 +780,7 @@ Changelog:
     [(? symbol?)
      (write-string (symbol->string ty) port)]
     ))
-  
+
 (define (write-params param* port)
   (define fst #t)
   (for ([param param*])
@@ -798,10 +799,10 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'Def)
-                 (lambda (obj) (list (Def-name obj) (Def-param* obj)
-                                     (Def-rty obj) (Def-info obj)
-                                     (Def-body obj))))])
+                  (lambda (obj) 'Def)
+                  (lambda (obj) (list (Def-name obj) (Def-param* obj)
+                                      (Def-rty obj) (Def-info obj)
+                                      (Def-body obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -836,7 +837,7 @@ Changelog:
                                        (write-string "   " port)]))]
                              [else
                               (recur body port)])
-                       (newline-and-indent port col)            
+                       (newline-and-indent port col)
                        (write-string ")" port)
                        )]))]
                [(eq? (AST-output-syntax) 'abstract-syntax)
@@ -847,8 +848,8 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'StructDef)
-                 (lambda (obj) (list (StructDef-name obj) (StructDef-field* obj))))])
+                  (lambda (obj) 'StructDef)
+                  (lambda (obj) (list (StructDef-name obj) (StructDef-field* obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -869,38 +870,38 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'Lambda)
-                 (lambda (obj) (list (Lambda-param* obj) (Lambda-rty obj)
-                                     (Lambda-body obj))))])
+                  (lambda (obj) 'Lambda)
+                  (lambda (obj) (list (Lambda-param* obj) (Lambda-rty obj)
+                                      (Lambda-body obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
                   (match ast
                     [(Lambda ps rty body)
                      (let-values ([(line col pos) (port-next-location port)])
-                     (write-string "(lambda: (" port)
-                     (write-params ps port)
-                     (write-string ") " port)
-                     (write-string ":" port)
-                     (write-string " " port)
-                     (write-type rty port)
-                     (newline-and-indent port col)
-                     (write-string "   " port)
-                     (recur body port)
-                     (write-string ")" port)
-                     (newline-and-indent port col)
-                     )]))]
+                       (write-string "(lambda: (" port)
+                       (write-params ps port)
+                       (write-string ") " port)
+                       (write-string ":" port)
+                       (write-string " " port)
+                       (write-type rty port)
+                       (newline-and-indent port col)
+                       (write-string "   " port)
+                       (recur body port)
+                       (write-string ")" port)
+                       (newline-and-indent port col)
+                       )]))]
                [(eq? (AST-output-syntax) 'abstract-syntax)
                 (csp ast port mode)]
                ))))])
-  
+
 (struct Inject (value type)
   #:transparent #:property prop:custom-print-quotable 'never
-  #:methods gen:custom-write  
+  #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'Inject)
-                 (lambda (obj) (list (Inject-value obj) (Inject-type obj))))])
+                  (lambda (obj) 'Inject)
+                  (lambda (obj) (list (Inject-value obj) (Inject-type obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -915,7 +916,7 @@ Changelog:
                [(eq? (AST-output-syntax) 'abstract-syntax)
                 (csp ast port mode)]
                ))))])
-  
+
 (struct ValueOf (value type) #:transparent #:property prop:custom-print-quotable 'never)
 ;;(struct TagOf (value) #:transparent #:property prop:custom-print-quotable 'never)
 (struct Project (value type)
@@ -923,8 +924,8 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'Project)
-                 (lambda (obj) (list (Project-value obj) (Project-type obj))))])
+                  (lambda (obj) 'Project)
+                  (lambda (obj) (list (Project-value obj) (Project-type obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -948,52 +949,52 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-             (lambda (obj) 'Closure)
-             (lambda (obj) (list (Closure-arity obj)(Closure-fvs obj))))])
+                  (lambda (obj) 'Closure)
+                  (lambda (obj) (list (Closure-arity obj) (Closure-fvs obj))))])
        (lambda (ast port mode)
-     (cond [(eq? (AST-output-syntax) 'concrete-syntax)
-              (let ([recur (make-recur port mode)])
-                (match ast
-                  [(Closure arity fvs)
-                   (write-string "(closure " port)
-                   (recur arity port)
-                   (write-string " " port)
-                   (recur fvs port)
-                   (write-string ")" port)
-                   ]))]
-           [(eq? (AST-output-syntax) 'abstract-syntax)
-            (csp ast port mode)]
-           ))))])
+         (cond [(eq? (AST-output-syntax) 'concrete-syntax)
+                (let ([recur (make-recur port mode)])
+                  (match ast
+                    [(Closure arity fvs)
+                     (write-string "(closure " port)
+                     (recur arity port)
+                     (write-string " " port)
+                     (recur fvs port)
+                     (write-string ")" port)
+                     ]))]
+               [(eq? (AST-output-syntax) 'abstract-syntax)
+                (csp ast port mode)]
+               ))))])
 
 (struct FunRef (name arity) #:transparent #:property prop:custom-print-quotable 'never
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'FunRef)
-                 (lambda (obj) (list (FunRef-name obj)
-                                     (FunRef-arity obj))))])
+                  (lambda (obj) 'FunRef)
+                  (lambda (obj) (list (FunRef-name obj)
+                                      (FunRef-arity obj))))])
        (lambda (ast port mode)
-     (cond [(eq? (AST-output-syntax) 'concrete-syntax)
-              (let ([recur (make-recur port mode)])
-                (match ast
-                  [(FunRef f n)
-                   (write-string "(fun-ref" port)
-                   (write-string " " port)
-                   (write-string (symbol->string f) port)
-                   (write-string " " port)
-                   (recur n port)
-                   (write-string ")" port)
-                   ]))]
-           [(eq? (AST-output-syntax) 'abstract-syntax)
-            (csp ast port mode)]
-           ))))])
+         (cond [(eq? (AST-output-syntax) 'concrete-syntax)
+                (let ([recur (make-recur port mode)])
+                  (match ast
+                    [(FunRef f n)
+                     (write-string "(fun-ref" port)
+                     (write-string " " port)
+                     (write-string (symbol->string f) port)
+                     (write-string " " port)
+                     (recur n port)
+                     (write-string ")" port)
+                     ]))]
+               [(eq? (AST-output-syntax) 'abstract-syntax)
+                (csp ast port mode)]
+               ))))])
 
 (struct Assign (lhs rhs) #:transparent #:property prop:custom-print-quotable 'never
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'Assign)
-                 (lambda (obj) (list (Assign-lhs obj) (Assign-rhs obj))))])
+                  (lambda (obj) 'Assign)
+                  (lambda (obj) (list (Assign-lhs obj) (Assign-rhs obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -1014,8 +1015,8 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-             (lambda (obj) 'Seq)
-             (lambda (obj) (list (Seq-fst obj) (Seq-snd obj))))])
+                  (lambda (obj) 'Seq)
+                  (lambda (obj) (list (Seq-fst obj) (Seq-snd obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -1029,13 +1030,13 @@ Changelog:
                [(eq? (AST-output-syntax) 'abstract-syntax)
                 (csp ast port mode)]
                ))))])
-           
+
 (struct Return (arg) #:transparent #:property prop:custom-print-quotable 'never
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'Return)
-                 (lambda (obj) (list (Return-arg obj))))])
+                  (lambda (obj) 'Return)
+                  (lambda (obj) (list (Return-arg obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -1051,13 +1052,13 @@ Changelog:
                [(eq? (AST-output-syntax) 'abstract-syntax)
                 (csp ast port mode)]
                ))))])
-           
+
 (struct Goto (label) #:transparent #:property prop:custom-print-quotable 'never
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'Goto)
-                 (lambda (obj) (list (Goto-label obj))))])
+                  (lambda (obj) 'Goto)
+                  (lambda (obj) (list (Goto-label obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -1077,8 +1078,8 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'HasType)
-                 (lambda (obj) (list (HasType-expr obj) (HasType-type obj))))])
+                  (lambda (obj) 'HasType)
+                  (lambda (obj) (list (HasType-expr obj) (HasType-type obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -1094,8 +1095,8 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'UncheckedCast)
-                 (lambda (obj) (list (UncheckedCast-expr obj) (UncheckedCast-type obj))))])
+                  (lambda (obj) 'UncheckedCast)
+                  (lambda (obj) (list (UncheckedCast-expr obj) (UncheckedCast-type obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -1111,8 +1112,8 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'GlobalValue)
-                 (lambda (obj) (list (GlobalValue-name obj))))])
+                  (lambda (obj) 'GlobalValue)
+                  (lambda (obj) (list (GlobalValue-name obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -1130,8 +1131,8 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'Global)
-                 (lambda (obj) (list (Global-name obj))))])
+                  (lambda (obj) 'Global)
+                  (lambda (obj) (list (Global-name obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -1143,7 +1144,7 @@ Changelog:
                [(eq? (AST-output-syntax) 'abstract-syntax)
                 (csp ast port mode)]
                ))))])
-  
+
 (struct Collect (size) #:transparent #:property prop:custom-print-quotable 'never
   #:methods gen:custom-write
   [(define (write-proc ast port mode)
@@ -1155,7 +1156,7 @@ Changelog:
           (write-string ")" port)
           )
         ]))])
-  
+
 (struct CollectionNeeded? (size) #:transparent #:property prop:custom-print-quotable 'never)
 
 (struct Allocate (amount type) #:transparent #:property prop:custom-print-quotable 'never
@@ -1208,8 +1209,8 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'Call)
-                 (lambda (obj) (list (Call-fun obj) (Call-arg* obj))))])
+                  (lambda (obj) 'Call)
+                  (lambda (obj) (list (Call-fun obj) (Call-arg* obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -1230,8 +1231,8 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'TailCall)
-                 (lambda (obj) (list (TailCall-fun obj) (TailCall-arg* obj))))])
+                  (lambda (obj) 'TailCall)
+                  (lambda (obj) (list (TailCall-fun obj) (TailCall-arg* obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -1252,8 +1253,8 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'Imm)
-                 (lambda (obj) (list (Imm-value obj))))])
+                  (lambda (obj) 'Imm)
+                  (lambda (obj) (list (Imm-value obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (match ast
@@ -1268,8 +1269,8 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'Reg)
-                 (lambda (obj) (list (Reg-name obj))))])
+                  (lambda (obj) 'Reg)
+                  (lambda (obj) (list (Reg-name obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (match ast
@@ -1284,8 +1285,8 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'Deref)
-                 (lambda (obj) (list (Deref-reg obj) (Deref-offset obj))))])
+                  (lambda (obj) 'Deref)
+                  (lambda (obj) (list (Deref-reg obj) (Deref-offset obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (match ast
@@ -1299,13 +1300,13 @@ Changelog:
                [(eq? (AST-output-syntax) 'abstract-syntax)
                 (csp ast port mode)]
                ))))])
-               
+
 (struct Instr (name arg*) #:transparent #:property prop:custom-print-quotable 'never
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'Instr)
-                 (lambda (obj) (list (Instr-name obj) (Instr-arg* obj))))])
+                  (lambda (obj) 'Instr)
+                  (lambda (obj) (list (Instr-name obj) (Instr-arg* obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -1337,8 +1338,8 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'Callq)
-                 (lambda (obj) (list (Callq-target obj) (Callq-arity obj))))])
+                  (lambda (obj) 'Callq)
+                  (lambda (obj) (list (Callq-target obj) (Callq-arity obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -1357,8 +1358,8 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'Retq)
-                 (lambda (obj) (list)))])
+                  (lambda (obj) 'Retq)
+                  (lambda (obj) (list)))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (match ast
@@ -1374,9 +1375,9 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'IndirectCallq)
-                 (lambda (obj) (list (IndirectCallq-target obj)
-                                     (IndirectCallq-arity obj))))])
+                  (lambda (obj) 'IndirectCallq)
+                  (lambda (obj) (list (IndirectCallq-target obj)
+                                      (IndirectCallq-arity obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -1396,8 +1397,8 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'IndirectJmp)
-                 (lambda (obj) (list (IndirectJmp-target obj))))])
+                  (lambda (obj) 'IndirectJmp)
+                  (lambda (obj) (list (IndirectJmp-target obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -1417,8 +1418,8 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'Jmp)
-                 (lambda (obj) (list (Jmp-target obj))))])
+                  (lambda (obj) 'Jmp)
+                  (lambda (obj) (list (Jmp-target obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (match ast
@@ -1431,13 +1432,13 @@ Changelog:
                [(eq? (AST-output-syntax) 'abstract-syntax)
                 (csp ast port mode)]
                ))))])
-  
+
 (struct TailJmp (target arity) #:transparent #:property prop:custom-print-quotable 'never
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'TailJmp)
-                 (lambda (obj) (list (TailJmp-target obj) (TailJmp-arity obj))))])
+                  (lambda (obj) 'TailJmp)
+                  (lambda (obj) (list (TailJmp-target obj) (TailJmp-arity obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (match ast
@@ -1455,8 +1456,8 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'Block)
-                 (lambda (obj) (list (Block-info obj) (Block-instr* obj))))])
+                  (lambda (obj) 'Block)
+                  (lambda (obj) (list (Block-info obj) (Block-instr* obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (let ([recur (make-recur port mode)])
@@ -1484,8 +1485,8 @@ Changelog:
   #:methods gen:custom-write
   [(define write-proc
      (let ([csp (make-constructor-style-printer
-                 (lambda (obj) 'JmpIf)
-                 (lambda (obj) (list (JmpIf-cnd obj) (JmpIf-target obj))))])
+                  (lambda (obj) 'JmpIf)
+                  (lambda (obj) (list (JmpIf-cnd obj) (JmpIf-target obj))))])
        (lambda (ast port mode)
          (cond [(eq? (AST-output-syntax) 'concrete-syntax)
                 (match ast
@@ -1499,7 +1500,7 @@ Changelog:
                [(eq? (AST-output-syntax) 'abstract-syntax)
                 (csp ast port mode)]
                ))))])
-  
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Value struct definitions
 
@@ -1604,7 +1605,7 @@ Changelog:
     ['Void #t]
     [`(,ts ... -> ,t) #t]
     ['() #t] ;; for when a type is not specified
-    ['_ #t]  ;; also for when a type is not specified
+    ['_ #t] ;; also for when a type is not specified
     ['Any #t]
     [(? symbol?) #t] ;; for type parameters
     [else #f]))
@@ -1738,7 +1739,7 @@ Changelog:
     [`(define (,f ,xs ...) ,body) ;; dynamically typed definition
      (Def f xs 'Any '() (parse-exp body))]
     [`(struct ,name ,fields #:mutable)
-     (StructDef name fields)]    
+     (StructDef name fields)]
     [`(: ,name ,type)
      (Decl name type)]
     ))
@@ -1749,8 +1750,8 @@ Changelog:
      (Program info (parse-exp body))]
     [`(program ,info ,def* ... ,body)
      (ProgramDefsExp info
-                  (for/list ([d def*]) (parse-def d))
-                  (parse-exp body))]
+                     (for/list ([d def*]) (parse-def d))
+                     (parse-exp body))]
     ))
 
 (define (unparse-exp e)
@@ -1783,10 +1784,10 @@ Changelog:
         [(Imm n) (format "$~a" n)]
         [(Reg r) (format "%~a" r)]
         [(ByteReg r) (format "%~a" r)]
-        #;[(FunRef label n) (format "~a(%rip)" (label-name label))]
+        #; [(FunRef label n) (format "~a(%rip)" (label-name label))]
         [(Global label) (format "~a(%rip)" (label-name label))]
         ))
-    
+
     (define/public (print-x86-instr e)
       (verbose "print-x86-instr" e)
       (match e
@@ -1801,7 +1802,7 @@ Changelog:
          (format "\tcmpq\t~a, ~a\n" (print-x86-imm s1) (print-x86-imm s2))]
         [(Instr instr-name (list s d))
          (format "\t~a\t~a, ~a\n" instr-name
-                 (print-x86-imm s) 
+                 (print-x86-imm s)
                  (print-x86-imm d))]
         [(Instr instr-name (list d))
          (format "\t~a\t~a\n" instr-name (print-x86-imm d))]
@@ -1809,7 +1810,7 @@ Changelog:
          "\tretq\n"]
         [(JmpIf cc label) (format "\tj~a ~a\n" cc (label-name label))]
         [else (error "print-x86-instr, unmatched" e)]))
-    
+
     (define/public (print-x86-block e)
       (match e
         [(Block info ss)
@@ -1820,22 +1821,22 @@ Changelog:
       (match e
         [(X86Program info blocks)
          (string-append
-          (string-append*
-           (for/list ([(label block) (in-dict blocks)])
-             (string-append
-              (if (eq? label 'main)
-                  (format "\t.globl ~a\n" (label-name 'main))
-                  "")
-              (string-append
-               "\t.align 8\n"
-               (format "~a:\n" (label-name label))
-               (print-x86-block block)
-               "\n"))))
-          "\n"
-          )]
+           (string-append*
+             (for/list ([(label block) (in-dict blocks)])
+               (string-append
+                 (if (eq? label 'main)
+                     (format "\t.globl ~a\n" (label-name 'main))
+                     "")
+                 (string-append
+                   "\t.align 8\n"
+                   (format "~a:\n" (label-name label))
+                   (print-x86-block block)
+                   "\n"))))
+           "\n"
+           )]
         [else (error "print-x86, unmatched" e)]
         ))
-    
+
     ))
 
 
@@ -1914,7 +1915,7 @@ Changelog:
 ;; The lookup function takes a key and an association list
 ;; and returns the corresponding value. It triggers an
 ;; error if the key is not present in the association list.
-;;   
+;;
 ;; The association list may be constructed of either
 ;; immutable or mutable pairs.
 ;;
@@ -1922,15 +1923,15 @@ Changelog:
 
 (define fst
   (lambda (p)
-    (cond [(pair? p)   (car p)]
-          [(mpair? p)  (mcar p)]
-          [else        (error 'fst "not a pair of any sort" p)])))
+    (cond [(pair? p) (car p)]
+          [(mpair? p) (mcar p)]
+          [else (error 'fst "not a pair of any sort" p)])))
 
 (define snd
   (lambda (p)
-    (cond [(pair? p)   (cdr p)]
-          [(mpair? p)  (mcdr p)]
-          [else        (error 'snd "not a pair of any sort" p)])))
+    (cond [(pair? p) (cdr p)]
+          [(mpair? p) (mcdr p)]
+          [else (error 'snd "not a pair of any sort" p)])))
 
 (define (pairish? p)
   (or (pair? p) (mpair? p)))
@@ -1945,7 +1946,7 @@ Changelog:
       [(pair? xs)
        (define curr (car xs))
        (cond
-         [(and (pairish?  curr) (equal? x (fst  curr))) (snd  curr)]
+         [(and (pairish? curr) (equal? x (fst curr))) (snd curr)]
          [(not (pairish? curr))
           (error 'lookup "expected pair in alist, not ~a" curr)]
          [else (recur (cdr xs))])]
@@ -1957,7 +1958,7 @@ Changelog:
 (define (read-fixnum)
   (define r (read))
   (cond [(fixnum? r) r]
-	[else (error 'read "expected an integer")]))
+        [else (error 'read "expected an integer")]))
 
 ;; Read an entire .rkt file wrapping the s-expressions in
 ;; a list whose head is 'program.
@@ -1978,11 +1979,11 @@ Changelog:
 (define (make-dispatcher mt)
   (lambda (e . rest)
     (match e
-       [`(,tag ,args ...)
-	(apply (hash-ref mt tag) (append rest args))]
-       [else
-	(error "no match in dispatcher for " e)]
-       )))
+      [`(,tag ,args ...)
+       (apply (hash-ref mt tag) (append rest args))]
+      [else
+       (error "no match in dispatcher for " e)]
+      )))
 
 ;; The check-passes function takes a compiler name (a string), a
 ;; typechecker (see below), a description of the passes (see below),
@@ -2004,19 +2005,19 @@ Changelog:
 ;;
 ;; The typechecker is a function of exactly one argument that EITHER
 ;; raises an error using the (error) function when it encounters a
-;; type error, or returns #f when it encounters a type error. 
+;; type error, or returns #f when it encounters a type error.
 
 (define (strip-has-type e)
   e)
 
-#;(define (strip-has-type e)
-  (match e 
-    [`(has-type ,e ,T)
-     (strip-has-type e)]
-    [`(,(app strip-has-type e*) ...)
-      `(,@e*)]
-    [else
-     e]))
+#; (define (strip-has-type e)
+     (match e
+       [`(has-type ,e ,T)
+        (strip-has-type e)]
+       [`(,(app strip-has-type e*) ...)
+        `(,@e*)]
+       [else
+        e]))
 
 (define ((check-exception name test-name error-expected) fn)
   (with-handlers
@@ -2033,89 +2034,89 @@ Changelog:
 
 (define ((check-passes-suite name typechecker passes initial-interp) test-name)
   (test-suite
-   test-name
-   (let* ([input-file-name (format "./tests/~a.in" test-name)]
-          [result-file-name (format "./tests/~a.res" test-name)]
-          [program-name (format "./tests/~a.rkt" test-name)]
-          [sexp (read-program program-name)]
-          [type-error-expected (file-exists? (format "./tests/~a.tyerr" test-name))]
-          [tsexp ((check-exception name test-name type-error-expected)
-                  (thunk (test-typecheck typechecker sexp)))]
-          [error-expected (file-exists? (format "./tests/~a.err" test-name))]
-          [checker (check-exception name test-name error-expected)])
-     (test-case
-       "typecheck"  
-       (if type-error-expected 
-           (check-false
-            tsexp
-            (format "expected type error in compiler '~a', case ~a, but no error raised by typechecker" name test-name))
-           (check-not-false
-            tsexp
-            (format "expected no type error in compiler '~a', case ~a, but received error ~a" name test-name tsexp))))
-     (trace "type checker output:" (strip-has-type tsexp))
-     (unless type-error-expected
-       (make-test-suite
-        "passes"
-        (let ([expected-result (cond [initial-interp
-                                      (if (file-exists? input-file-name)
-                                          (with-input-from-file input-file-name
-                                            (lambda () (checker (thunk (initial-interp tsexp)))))
-                                          (checker (thunk (initial-interp tsexp))))]
-                                     [else 
-                                      (cond [(file-exists? result-file-name)
-                                             (call-with-input-file result-file-name
-                                               (lambda (f) (string->number (read-line f))))]
-                                            [error-expected 'expected-error]
-                                            [else 
-                                             42])])])
-        (let loop ([passes passes]
-                   [p tsexp]
-                   [tests '()])
-          (trace "testing" test-name expected-result)
-          (cond [(null? passes) (reverse tests)]
-                [else
-                 (define pass-info (car passes))
-                 (define pass-name (list-ref pass-info 0))
-                 (define pass      (list-ref pass-info 1))
-                 (define interp    (list-ref pass-info 2))
-                 (define type-checker
-                   (cond [(>= (length pass-info) 4)
-                          (list-ref pass-info 3)]
-                         [else #f]))
-                 (trace (string-append "running pass: " pass-name))
-                 (define input p)
-                 (define new-p^ ((check-exception name test-name #f) (thunk (pass p))))
-                 (trace "pass output: " (strip-has-type new-p^))
-                 (define new-p (cond [type-checker
-                                      (trace "type checking...")
-                                      (type-checker new-p^)]
-                                     [else new-p^]))
-                 (trace "type-check output: " (strip-has-type new-p))
-                 (cond [interp
-                        (define result
-                          (if (file-exists? input-file-name) 
-                              (with-input-from-file input-file-name
-                                (lambda () (checker (thunk (interp new-p)))))
-                              (checker (thunk (interp new-p)))))
-                        (trace "output: " result)
-                        (cond [expected-result
-                               (loop (cdr passes) new-p 
-                                     (cons (test-suite
-                                            (string-append "pass " pass-name)
-                                            (check-equal?
-                                             result expected-result 
-                                             (format "differing results in compiler '~a' on test '~a' pass '~a', expected ~a, not ~a" name test-name pass-name expected-result result)))
-                                           tests))]
-                              [else
-                               (loop (cdr passes) new-p tests)]
-                              );; cond result
-                          ]
-                       [else
-                        (loop (cdr passes) new-p tests)]
-                       ) ;; cond interp
-                 ]
-                ))))))))
-                                
+    test-name
+    (let* ([input-file-name (format "./tests/~a.in" test-name)]
+           [result-file-name (format "./tests/~a.res" test-name)]
+           [program-name (format "./tests/~a.rkt" test-name)]
+           [sexp (read-program program-name)]
+           [type-error-expected (file-exists? (format "./tests/~a.tyerr" test-name))]
+           [tsexp ((check-exception name test-name type-error-expected)
+                   (thunk (test-typecheck typechecker sexp)))]
+           [error-expected (file-exists? (format "./tests/~a.err" test-name))]
+           [checker (check-exception name test-name error-expected)])
+      (test-case
+        "typecheck"
+        (if type-error-expected
+            (check-false
+              tsexp
+              (format "expected type error in compiler '~a', case ~a, but no error raised by typechecker" name test-name))
+            (check-not-false
+              tsexp
+              (format "expected no type error in compiler '~a', case ~a, but received error ~a" name test-name tsexp))))
+      (trace "type checker output:" (strip-has-type tsexp))
+      (unless type-error-expected
+        (make-test-suite
+          "passes"
+          (let ([expected-result (cond [initial-interp
+                                        (if (file-exists? input-file-name)
+                                            (with-input-from-file input-file-name
+                                              (lambda () (checker (thunk (initial-interp tsexp)))))
+                                            (checker (thunk (initial-interp tsexp))))]
+                                       [else
+                                        (cond [(file-exists? result-file-name)
+                                               (call-with-input-file result-file-name
+                                                 (lambda (f) (string->number (read-line f))))]
+                                              [error-expected 'expected-error]
+                                              [else
+                                               42])])])
+            (let loop ([passes passes]
+                       [p tsexp]
+                       [tests '()])
+              (trace "testing" test-name expected-result)
+              (cond [(null? passes) (reverse tests)]
+                    [else
+                     (define pass-info (car passes))
+                     (define pass-name (list-ref pass-info 0))
+                     (define pass (list-ref pass-info 1))
+                     (define interp (list-ref pass-info 2))
+                     (define type-checker
+                       (cond [(>= (length pass-info) 4)
+                              (list-ref pass-info 3)]
+                             [else #f]))
+                     (trace (string-append "running pass: " pass-name))
+                     (define input p)
+                     (define new-p^ ((check-exception name test-name #f) (thunk (pass p))))
+                     (trace "pass output: " (strip-has-type new-p^))
+                     (define new-p (cond [type-checker
+                                          (trace "type checking...")
+                                          (type-checker new-p^)]
+                                         [else new-p^]))
+                     (trace "type-check output: " (strip-has-type new-p))
+                     (cond [interp
+                            (define result
+                              (if (file-exists? input-file-name)
+                                  (with-input-from-file input-file-name
+                                    (lambda () (checker (thunk (interp new-p)))))
+                                  (checker (thunk (interp new-p)))))
+                            (trace "output: " result)
+                            (cond [expected-result
+                                   (loop (cdr passes) new-p
+                                         (cons (test-suite
+                                                 (string-append "pass " pass-name)
+                                                 (check-equal?
+                                                   result expected-result
+                                                   (format "differing results in compiler '~a' on test '~a' pass '~a', expected ~a, not ~a" name test-name pass-name expected-result result)))
+                                               tests))]
+                                  [else
+                                   (loop (cdr passes) new-p tests)]
+                                  ) ;; cond result
+                            ]
+                           [else
+                            (loop (cdr passes) new-p tests)]
+                           ) ;; cond interp
+                     ]
+                    ))))))))
+
 (define (compile passes)
   (let ([prog-file-name (vector-ref (current-command-line-arguments) 0)])
     ((compile-file passes) prog-file-name)))
@@ -2145,9 +2146,9 @@ Changelog:
                          (cond [(null? passes) p]
                                [else
                                 (define pass-info (car passes))
-                                (define name      (list-ref pass-info 0))
-                                (define pass      (list-ref pass-info 1))
-                                (define interp    (list-ref pass-info 2))
+                                (define name (list-ref pass-info 0))
+                                (define pass (list-ref pass-info 1))
+                                (define interp (list-ref pass-info 2))
                                 (define type-checker
                                   (cond [(>= (length pass-info) 4)
                                          (list-ref pass-info 3)]
@@ -2170,7 +2171,7 @@ Changelog:
                      (flush-output out-file)
                      #t]
                     [else
-                     #;(error "compiler did not produce x86 output")
+                     #; (error "compiler did not produce x86 output")
                      (define x86-str (print-x86 x86))
                      (write-string x86-str out-file)
                      (newline out-file)
@@ -2178,7 +2179,7 @@ Changelog:
                      (cond [(> (debug-level) 0)
                             (display "x86 output:\n")
                             (display x86-str)]
-                           [else  '()])
+                           [else '()])
                      #t])
               )
             #f)
@@ -2189,7 +2190,7 @@ Changelog:
 ;; passes (ditto) a test family name (a string), and a list of test
 ;; numbers, and runs the compiler passes and the interpreters to check
 ;; whether the passes correct.
-;; 
+;;
 ;; This function assumes that the subdirectory "tests" has a bunch of
 ;; Scheme programs whose names all start with the family name,
 ;; followed by an underscore and then the test number, ending in
@@ -2212,21 +2213,21 @@ Changelog:
 (define (interp-tests-suite name typechecker passes initial-interp test-family test-nums)
   (define checker-suite (check-passes-suite name typechecker passes initial-interp))
   (make-test-suite
-   "interpreter tests"
-   (for/list ([test-number (in-list test-nums)])
-     (let ([test-name (format "~a_~a" test-family test-number)])
-       (checker-suite test-name)))))
+    "interpreter tests"
+    (for/list ([test-number (in-list test-nums)])
+      (let ([test-name (format "~a_~a" test-family test-number)])
+        (checker-suite test-name)))))
 
 
 ;; POLICY: we could use raw string comparison here, but it is nice to
 ;; be whitespace insensitive as long as we are creating valid S-exprs
 ;; as output.
 (define (result-check res expected)
-   (or
+  (or
     (equal? res (string->number expected))
     (if (string? res)
-	(string=? res expected)
-	(string=? (number->string res) expected))
+        (string=? res expected)
+        (string=? (number->string res) expected))
     (equal? (with-input-from-string (number->string res) read)
             (with-input-from-string expected read))))
 
@@ -2234,12 +2235,12 @@ Changelog:
 ;; Takes: a control function as produced by "process".
 ;; Returns: status: 'done-ok, 'done-error, 'timed-out
 (define (wait-or-timeout control-fun maxsecs)
-  (define (poll)    
+  (define (poll)
     (match (control-fun 'status)
-      ['running    #f]
-      ['done-ok    'done-ok]
+      ['running #f]
+      ['done-ok 'done-ok]
       ['done-error 'done-error]))
-  (let loop ((slept 0) (delta 0.001)) ;; Start at 1ms    
+  (let loop ((slept 0) (delta 0.001)) ;; Start at 1ms
     (define remain (- maxsecs slept))
     (debug (format "Polling subprocess, ~a elapsed" slept))
     (cond
@@ -2270,13 +2271,13 @@ Changelog:
   (match (process command)
     [`(,in1 ,out ,_ ,inErr ,control-fun)
      (let* ([timeout 3.0]
-	    [res (wait-or-timeout control-fun timeout)]
-	    [result (cond [(symbol=? res 'timed-out)
+            [res (wait-or-timeout control-fun timeout)]
+            [result (cond [(symbol=? res 'timed-out)
                            `(error timed-out ,timeout)]
                           ;; We're using the exit code as the result of the program.
                           ;; It does not matter whether the exit code is nonzero
                           ;; (a traditional error in Unix) or zero (traditional success).
-			  [(symbol=? res 'done-error)
+                          [(symbol=? res 'done-error)
                            `(result done ,(control-fun 'exit-code))]
                           [else `(result done ,(control-fun 'exit-code))]
                           )])
@@ -2308,49 +2309,49 @@ Changelog:
   (lower-open-file-limit!)
   (let ([compiler (compile-file typechecker passes)])
     (make-test-suite
-     "compiler tests"
-     (for/list ([test-number (in-list test-nums)])
-       (let* ([test-name (format "~a_~a" test-family test-number)]
-              [type-error-expected (file-exists? (format "./tests/~a.tyerr" test-name))]
-              [typechecks (compiler (format "./tests/~a.rkt" test-name))])
-         (test-suite
-          test-name
-          (if type-error-expected
-              (test-case "typecheck" (check-false typechecks "Expected expression to fail typechecking"))
-	      (if (not typechecks) (fail "Expected expression to typecheck")
-		  (test-case "code generation"
-		     (let ([gcc-cmd (if (equal? (system-type 'os) 'macosx)
-                                        (if (equal? (system-type 'arch) 'aarch64)
-                                            "gcc -g -std=c99 -arch x86_64"
-                                            "gcc -g -std=c99")
-                                        "gcc -g -std=c99 -z noexecstack")])
-		       (let ([gcc-output (system (format "~a runtime.o ./tests/~a.s -o ./tests/~a.out" gcc-cmd test-name test-name))])
-			 (if (not gcc-output) (fail "Failed during assembly")
-			     (let ([input (if (file-exists? (format "./tests/~a.in" test-name))
-					      (format " < ./tests/~a.in" test-name)
-					      "")]
-				   [output (if (file-exists? (format "./tests/~a.res" test-name))
-					       (call-with-input-file
-						   (format "./tests/~a.res" test-name)
-						 (lambda (f) (read-line f)))
-					       "42")]
-				   [error-expected (file-exists? (format "./tests/~a.err" test-name))])
-			       (let* ([command (format "./tests/~a.out ~a" test-name input)]
-				      [result (get-value-or-fail command output)])
-				 (check-not-false gcc-output "Unable to run program, gcc reported assembly failure")
-				 (check-not-equal? (cadr result) 'timed-out (format "x86 execution timed out after ~a seconds" (caddr result)))
-				 (cond [error-expected
-					(check-equal? (caddr result) 255 (format "expected error, not: ~a" (caddr result)))]
-				       [else
-					(check-not-eq? (cadr result) eof "x86 execution did not produce output")
-					(check result-check (caddr result) output "Mismatched output from x86 execution")])))))))))))))))
+      "compiler tests"
+      (for/list ([test-number (in-list test-nums)])
+        (let* ([test-name (format "~a_~a" test-family test-number)]
+               [type-error-expected (file-exists? (format "./tests/~a.tyerr" test-name))]
+               [typechecks (compiler (format "./tests/~a.rkt" test-name))])
+          (test-suite
+            test-name
+            (if type-error-expected
+                (test-case "typecheck" (check-false typechecks "Expected expression to fail typechecking"))
+                (if (not typechecks) (fail "Expected expression to typecheck")
+                    (test-case "code generation"
+                      (let ([gcc-cmd (if (equal? (system-type 'os) 'macosx)
+                                         (if (equal? (system-type 'arch) 'aarch64)
+                                             "gcc -g -std=c99 -arch x86_64"
+                                             "gcc -g -std=c99")
+                                         "gcc -g -std=c99 -z noexecstack")])
+                        (let ([gcc-output (system (format "~a runtime.o ./tests/~a.s -o ./tests/~a.out" gcc-cmd test-name test-name))])
+                          (if (not gcc-output) (fail "Failed during assembly")
+                              (let ([input (if (file-exists? (format "./tests/~a.in" test-name))
+                                               (format " < ./tests/~a.in" test-name)
+                                               "")]
+                                    [output (if (file-exists? (format "./tests/~a.res" test-name))
+                                                (call-with-input-file
+                                                  (format "./tests/~a.res" test-name)
+                                                  (lambda (f) (read-line f)))
+                                                "42")]
+                                    [error-expected (file-exists? (format "./tests/~a.err" test-name))])
+                                (let* ([command (format "./tests/~a.out ~a" test-name input)]
+                                       [result (get-value-or-fail command output)])
+                                  (check-not-false gcc-output "Unable to run program, gcc reported assembly failure")
+                                  (check-not-equal? (cadr result) 'timed-out (format "x86 execution timed out after ~a seconds" (caddr result)))
+                                  (cond [error-expected
+                                         (check-equal? (caddr result) 255 (format "expected error, not: ~a" (caddr result)))]
+                                        [else
+                                         (check-not-eq? (cadr result) eof "x86 execution did not produce output")
+                                         (check result-check (caddr result) output "Mismatched output from x86 execution")])))))))))))))))
 
 (define (compiler-tests name typechecker passes test-family test-nums)
   (run-tests (compiler-tests-suite name typechecker passes test-family test-nums) (test-verbosity)))
 
 (define (compiler-tests-gui name typechecker passes test-family test-nums)
   ;; Disable this for now to run on a linux server. -Jeremy
-  #;(test/gui (compiler-tests-suite name typechecker passes test-family test-nums))
+  #; (test/gui (compiler-tests-suite name typechecker passes test-family test-nums))
   (void)
   )
 
@@ -2371,8 +2372,8 @@ Changelog:
   (define (handler e)
     (copious "test-typecheck" tcer exp e)
     (when (at-debug-level? 1)
-	  (display (exn-message e))
-	  (newline)(newline))
+      (display (exn-message e))
+      (newline) (newline))
     #f)
   (if (eq? tcer #f)
       exp
@@ -2388,11 +2389,11 @@ Changelog:
 (define assert
   (lambda (msg b)
     (if (not b)
-	(begin
-	  (display "ERROR: ")
-	  (display msg)
-	  (newline))
-	(void))))
+        (begin
+          (display "ERROR: ")
+          (display msg)
+          (newline))
+        (void))))
 
 ;; (case-> (symbol . -> . symbol) (string . -> . string))
 (define (racket-id->c-id x)
@@ -2413,14 +2414,14 @@ Changelog:
 ;; December 2, 2003
 
 ;; We reserve rax and r11 for patching instructions.
-;; We reserve r15 for the rootstack pointer. 
+;; We reserve r15 for the rootstack pointer.
 (define rootstack-reg 'r15)
 (define reserved-registers (set 'rax 'r11 'r15 'rsp 'rbp))
 ;; There are 11 other general registers
 ;; The ordering here indicates preference in the register allocator.
 ;; We put the caller-saved registers first.
 (define general-registers (vector 'rcx 'rdx 'rsi 'rdi 'r8 'r9 'r10
-                                  'rbx  'r12 'r13 'r14))
+                                  'rbx 'r12 'r13 'r14))
 
 ;; This is the definitive list of all the caller-save and callee-save
 ;; registers.
@@ -2436,8 +2437,8 @@ Changelog:
       (begin
         ;; need at least 2 arg-registers, see limit-functions -Jeremy
         (set! arg-registers (vector 'rdi 'rsi))
-        (set! registers-for-alloc (vector  'rsi 'rdi 'rbx))
-        ; for the example in the register allocation chapter 
+        (set! registers-for-alloc (vector 'rsi 'rdi 'rbx))
+        ; for the example in the register allocation chapter
         ;(set! registers-for-alloc (vector 'rcx 'rbx))
         )
       (begin
@@ -2460,10 +2461,10 @@ Changelog:
 
 (define byte-register-table
   (make-immutable-hash
-   `((ah . rax) (al . rax)
-     (bh . rbx) (bl . rbx)
-     (ch . rcx) (cl . rcx)
-     (dh . rdx) (dl . rdx))))
+    `((ah . rax) (al . rax)
+                 (bh . rbx) (bl . rbx)
+                 (ch . rcx) (cl . rcx)
+                 (dh . rdx) (dl . rdx))))
 
 (define (byte-reg->full-reg x)
   (let ([r? (hash-ref byte-register-table x #f)])
@@ -2483,11 +2484,11 @@ Changelog:
         [i (in-naturals)])
     (set! register-colors (cons (cons r i) register-colors)))
   register-colors)
-  
+
 (define (register->color r)
   (cond [(assq r (reg-colors)) => (lambda (p) (cdr p))]
         [else -1])) ;; for registers not used in register allocator.
-  
+
 ;;  (cdr (assq r reg-colors)))
 
 (define (num-registers-for-alloc)
@@ -2497,13 +2498,13 @@ Changelog:
   (vector-ref registers-for-alloc c))
 
 (define registers (set-union (list->set (vector->list general-registers))
-			     (set 'rax 'r11 'r15 'rsp 'rbp '__flag)))
+                             (set 'rax 'r11 'r15 'rsp 'rbp '__flag)))
 
 (define (align n alignment)
   (cond [(eq? 0 (modulo n alignment))
-	 n]
-	[else
-	 (+ n (- alignment (modulo n alignment)))]))
+         n]
+        [else
+         (+ n (- alignment (modulo n alignment)))]))
 
 
 ; Produces a string containing x86 instructions that print whatever is
@@ -2515,16 +2516,16 @@ Changelog:
 ; Boolean)).  If you try to print nested vectors that are more than 4
 ; levels deep, the 5th vector will be printed as #(...).
 (define (print-by-type ty [depth 12])
-  (define (mov-and-print depth) 
+  (define (mov-and-print depth)
     (lambda (ty index)
       (format "\tmovq\t~a(%r~a), %rax\n~a" (* 8 (+ 1 index)) depth (print-by-type ty (+ 1 depth)))))
   (match ty
-    ['Any 
+    ['Any
      (format "\tmovq\t%rax, %rdi\n\tcallq\t~a\n" (label-name "print_any"))]
     ['Void (format "\tcallq\t~a\n" (label-name "print_void"))]
-    ['Integer 
+    ['Integer
      (format "\tmovq\t%rax, %rdi\n\tcallq\t~a\n" (label-name "print_int"))]
-    ['Boolean 
+    ['Boolean
      (format "\tmovq\t%rax, %rdi\n\tcallq\t~a\n" (label-name "print_bool"))]
     [`(Vector ,tys ...)
      (if (> depth 15)
@@ -2564,13 +2565,13 @@ Changelog:
 
 (define (any-tag ty)
   (match ty
-    ['Integer 1]		;; 001
-    [`(Vector ,ts ...) 2]	;; 010
+    ['Integer 1] ;; 001
+    [`(Vector ,ts ...) 2] ;; 010
     [`(PVector ,ts ...) 2]
-    [`(,ts ... -> ,rt) 3]	;; 011
-    ['Boolean 4]		;; 100
-    ['Void 5]                   ;; 101
-    [`(Vectorof ,t) 6]          ;; 110
+    [`(,ts ... -> ,rt) 3] ;; 011
+    ['Boolean 4] ;; 100
+    ['Void 5] ;; 101
+    [`(Vectorof ,t) 6] ;; 110
     [else (error "in any-tag, unrecognized type" ty)]
     ))
 
