@@ -1,0 +1,5 @@
+(let ([a (make-vector 2 42)])
+  (let ([b (make-vector 2 7)])
+    (let ([c (make-vector 2 9)])
+      (+ (vector-ref a 0)
+         (+ (vector-ref b 0) (vector-ref c 0))))))

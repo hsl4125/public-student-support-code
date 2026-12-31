@@ -1,16 +1,17 @@
 #lang racket
 (require racket/set racket/stream)
 (require racket/fixnum)
-(require "interp-Lvec.rkt")
-(require "interp-Lvec-prime.rkt")
-(require "interp-Cvec.rkt")
+(require "interp-Lvecof.rkt")
+(require "interp-Lvecof-prime.rkt")
+(require "interp-Cvecof.rkt")
 (require "interp.rkt")
-(require "type-check-Lvec.rkt")
-(require "type-check-Cvec.rkt")
+(require "type-check-Lvecof.rkt")
+(require "type-check-Cvecof.rkt")
 (require graph)
 (require "graph-printing.rkt")
 (require "multigraph.rkt")
 (require "utilities.rkt")
+(require (prefix-in runtime-config: "runtime-config.rkt"))
 (provide (all-defined-out))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -135,7 +136,7 @@
     [(Program _info _body)
      p]
     [_
-     (error "desugar-struct unhandled case" p)]))
+     (error "desugar-struct unhandled case ~a" p)]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Shrink
@@ -163,7 +164,7 @@
     [(WhileLoop cnd body)
      (WhileLoop (shrink-exp cnd) (shrink-exp body))]
     [(Void) (Void)]
-    [_ (error "shrink-exp unhandled case" e)]))
+    [_ (error "shrink-exp unhandled case ~a" e)]))
 
 ;; shrink : Ltup -> Ltup
 (define (shrink p)
@@ -198,22 +199,128 @@
       [(WhileLoop cnd body)
        (WhileLoop (recur cnd) (recur body))]
       [(Void) (Void)]
-      [_ (error "uniquify-exp unhandled case" e)])))
+      [_ (error "uniquify-exp unhandled case ~a" e)])))
 
 ;; uniquify : Ltup -> Ltup
 (define (uniquify p)
   (match p
     [(Program info e) (Program info ((uniquify-exp '()) e))]
-    [_ (error "uniquify unhandled case" p)]))
+    [_ (error "uniquify unhandled case ~a" p)]))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; resolve
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(define (resolve-exp e)
+  (match e
+    [(Var x) (Var x)]
+    [(Int n) (Int n)]
+    [(Bool b) (Bool b)]
+    [(Void) (Void)]
+    [(Let x rhs body)
+     (Let x (resolve-exp rhs) (resolve-exp body))]
+    [(If cnd thn els)
+     (If (resolve-exp cnd) (resolve-exp thn) (resolve-exp els))]
+    [(Prim 'vector-ref (list (HasType e1 `(Vectorof ,elt-type)) e2))
+     (Prim 'vectorof-ref
+           (list (HasType (resolve-exp e1) `(Vectorof ,elt-type))
+                 (resolve-exp e2)))]
+    [(Prim 'vector-length (list (HasType e1 `(Vectorof ,elt-type))))
+     (Prim 'vectorof-length
+           (list (HasType (resolve-exp e1) `(Vectorof ,elt-type))))]
+    [(Prim 'vector-set! (list (HasType e1 `(Vectorof ,elt-type)) e2 e3))
+     (Prim 'vectorof-set!
+           (list (HasType (resolve-exp e1) `(Vectorof ,elt-type))
+                 (resolve-exp e2)
+                 (resolve-exp e3)))]
+    [(Prim op es)
+     (Prim op (map resolve-exp es))]
+    [(SetBang x rhs)
+     (SetBang x (resolve-exp rhs))]
+    [(Begin es body)
+     (Begin (map resolve-exp es) (resolve-exp body))]
+    [(WhileLoop cnd body)
+     (WhileLoop (resolve-exp cnd) (resolve-exp body))]
+    [(HasType e type)
+     (HasType (resolve-exp e) type)]
+    [_ (error "resolve-exp unhandled case ~a" e)]))
+
+(define (resolve p)
+  (match p
+    [(Program info e)
+     (Program info (resolve-exp e))]
+    [_ (error "resolve unhandled case ~a" p)]))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Bounds Checking
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(define (check-bounds-exp e)
+  (define (exit-expr)
+    (Prim 'exit '()))
+  (define a (gensym 'array))
+  (define i (gensym 'idx))
+
+  (match e
+    [(Var x) (Var x)]
+    [(Int n) (Int n)]
+    [(Bool b) (Bool b)]
+    [(Void) (Void)]
+    [(Let x rhs body)
+     (Let x (check-bounds-exp rhs)
+          (check-bounds-exp body))]
+    [(If cnd thn els)
+     (If (check-bounds-exp cnd)
+         (check-bounds-exp thn)
+         (check-bounds-exp els))]
+    [(Prim 'vectorof-ref (list array idx))
+     (Let a (check-bounds-exp array)
+          (Let i (check-bounds-exp idx)
+               (If (Prim '< (list (Var i) (Int 0)))
+                   (exit-expr)
+                   (If (Prim '>= (list (Var i)
+                                       (Prim 'vectorof-length (list (Var a)))))
+                       (exit-expr)
+                       (Prim 'vectorof-ref (list (Var a) (Var i)))))))]
+    [(Prim 'vectorof-set! (list array idx val))
+     (define v (gensym 'val))
+     (Let a (check-bounds-exp array)
+          (Let i (check-bounds-exp idx)
+               (Let v (check-bounds-exp val)
+                    (If (Prim '< (list (Var i) (Int 0)))
+                        (exit-expr)
+                        (If (Prim '>= (list (Var i)
+                                            (Prim 'vectorof-length (list (Var a)))))
+                            (exit-expr)
+                            (Prim 'vectorof-set!
+                                  (list (Var a) (Var i) (Var v))))))))]
+    [(Prim op es)
+     (Prim op (map check-bounds-exp es))]
+    [(SetBang x rhs)
+     (SetBang x (check-bounds-exp rhs))]
+    [(Begin es body)
+     (Begin (map check-bounds-exp es) (check-bounds-exp body))]
+    [(WhileLoop cnd body)
+     (WhileLoop (check-bounds-exp cnd) (check-bounds-exp body))]
+    [(HasType e type)
+     (HasType (check-bounds-exp e) type)]
+    [_ (error "check-bounds-exp unhandled case ~a" e)]))
+
+(define (check-bounds p)
+  (match p
+    [(Program info e)
+     (Program info (check-bounds-exp e))]
+    [_ (error "check-bounds-exp unhandled case ~a" p)]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Expose Allocation
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(define (check-heap-size bytes)
+(define (check-heap-size bytes-exp)
+  ;(define bytes-exp (if (number? bytes) (Int bytes) bytes))
   (Prim '<
         (list (Prim '+ (list (GlobalValue 'free_ptr)
-                             (Int bytes)))
+                             bytes-exp))
               (GlobalValue 'fromspace_end))))
 
 (define (let-chain bindings body)
@@ -227,6 +334,7 @@
 (define (expose-alloc-vector es type)
   (define len (length es))
   (define bytes (+ 8 (* len 8)))
+  (define bytes-exp (Int bytes))
   (define init-bindings
     (for/list ([e (in-list es)])
       (cons (gensym 'vecinit)
@@ -246,11 +354,44 @@
          (let-chain init-sets (Var v))))
   (define check-heap-and-collect
     (Let (gensym 'collect)
-         (If (check-heap-size bytes)
+         (If (check-heap-size bytes-exp)
              (Void)
-             (Collect bytes))
+             (Collect bytes-exp))
          allocate-and-init))
   (let-chain init-bindings check-heap-and-collect))
+
+(define (expose-alloc-array len-e init-e type)
+  (define len^ (expose-alloc-exp len-e))
+  (define init^ (expose-alloc-exp init-e))
+  (define len-x (gensym 'arrlen))
+  (define init-x (gensym 'arrinit))
+  (define i (gensym 'arri))
+  (define v (gensym 'arr))
+  (define bytes-exp
+    (Prim '+
+          (list (Int 8)
+                (Prim '* (list (Int 8) (Var len-x))))))
+  (define init-loop
+    (WhileLoop
+      (Prim '< (list (Var i) (Var len-x)))
+      (Begin
+        (list (Prim 'vectorof-set!
+                    (list (Var v) (Var i) (Var init-x)))
+              (SetBang i (Prim '+ (list (Var i) (Int 1)))))
+        (Void))))
+  (define allocate-and-init
+    (Let v (AllocateArray (Var len-x) type)
+         (Let i (Int 0)
+              (Begin (list init-loop) (Var v)))))
+  (define check-and-alloc
+    (Let (gensym 'collect)
+         (If (check-heap-size bytes-exp)
+             (Void)
+             (Collect bytes-exp))
+         allocate-and-init))
+  (let-chain (list (cons len-x len^)
+                   (cons init-x init^))
+             check-and-alloc))
 
 (define (expose-alloc-exp e)
   (match e
@@ -274,20 +415,20 @@
     [(WhileLoop cnd body)
      (WhileLoop (expose-alloc-exp cnd)
                 (expose-alloc-exp body))]
-    ;; type-check-Lvec-has-type:
-    ;;    (Prim 'vector _) -> (HasType (Prim 'vector es) type)
     [(HasType (Prim 'vector es) type)
      (expose-alloc-vector es type)]
+    [(HasType (Prim 'make-vector (list len-e init-e)) type)
+     (expose-alloc-array len-e init-e type)]
     [(Prim op es)
      (Prim op (map expose-alloc-exp es))]
-    [_ (error "expose-allocation-exp unhandled case" e)]))
+    [_ (error "expose-allocation-exp unhandled case ~a" e)]))
 
-;; expose-allocation : Ltup -> Lalloc
+;; expose-allocation : Larray -> Lalloc
 (define (expose-allocation p)
   (match p
     [(Program info e)
      (Program info (expose-alloc-exp e))]
-    [_ (error "expose-allocation unhandled case" p)]))
+    [_ (error "expose-allocation unhandled case ~a" p)]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Uncover Get
@@ -319,9 +460,10 @@
      (set-union (collect-set! cnd) (collect-set! body))]
     [(Collect _size) (set)]
     [(Allocate _size _type) (set)]
+    [(AllocateArray _len-e _type) (set)]
     [(GlobalValue _name) (set)]
     [(Void) (set)]
-    [_ (error "collect-set! unhandled case" e)]))
+    [_ (error "collect-set! unhandled case ~a" e)]))
 
 ;; generate (GetBang x)
 (define ((uncover-get!-exp set!-vars) e)
@@ -348,17 +490,18 @@
      (WhileLoop (recur cnd) (recur body))]
     [(Collect size) (Collect size)]
     [(Allocate size type) (Allocate size type)]
+    [(AllocateArray len-e type) (AllocateArray len-e type)]
     [(GlobalValue name) (GlobalValue name)]
     [(Void) (Void)]
-    [_ (error "uncover-get!-exp unhandled case" e)]))
+    [_ (error "uncover-get!-exp unhandled case ~a" e)]))
 
-;; uncover_get! : Ltup -> Ltup^mon
+;; uncover_get! : Lalloc -> Lalloc
 (define (uncover-get! p)
   (match p
     [(Program info e)
      (define set!-vars (collect-set! e))
      (Program info ((uncover-get!-exp set!-vars) e))]
-    [_ (error "uncover_get! unhandled case" p)]))
+    [_ (error "uncover_get! unhandled case ~a" p)]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Remove Complex Operands
@@ -376,12 +519,20 @@
     [(Allocate size type)
      (values (Var new-tmp)
              (list (cons new-tmp (Allocate size type))))]
+    [(AllocateArray len-e type)
+     (define-values (len-atom len-bindings) (rco-atom len-e))
+     (values (Var new-tmp)
+             (append len-bindings
+                     (list (cons new-tmp
+                                 (AllocateArray len-atom type)))))]
     [(GlobalValue x)
      (values (Var new-tmp)
              (list (cons new-tmp (GlobalValue x))))]
     [(Collect size)
-     (values (Var new-tmp)
-             (list (cons new-tmp (Collect size))))]
+     (define-values (size-atom size-bindings) (rco-atom size))
+     (define tmp (gensym 'collect))
+     (values (Var tmp)
+             (append size-bindings (list (cons tmp (Collect size-atom)))))]
     [(Let x rhs body)
      (define new-rhs (rco-exp rhs))
      (define-values (new-body body-bindings) (rco-atom body))
@@ -423,10 +574,14 @@
     [(Prim 'read '()) (Prim 'read '())]
     [(Allocate size type)
      (Allocate size type)]
+    [(AllocateArray len-e type)
+     (define-values (len-atom len-bindings) (rco-atom len-e))
+     (let-chain len-bindings (AllocateArray len-atom type))]
     [(GlobalValue x)
      (GlobalValue x)]
     [(Collect size)
-     (Collect size)]
+     (define-values (size-atom size-bindings) (rco-atom size))
+     (let-chain size-bindings (Collect size-atom))]
     [(Prim op es)
      (define-values (atoms bindings)
        (for/fold ([atoms '()] [bindings '()])
@@ -452,13 +607,13 @@
     [(WhileLoop cnd body)
      (WhileLoop (rco-exp cnd) (rco-exp body))]
 
-    [_ (error "rco-exp unhandled case" e)]))
+    [_ (error "rco-exp unhandled case ~a" e)]))
 
 ;; remove-complex-opera* : Lalloc -> Lalloc^mon
 (define (remove-complex-opera* p)
   (match p
     [(Program info e) (Program info (rco-exp e))]
-    [_ (error "remove-complex-opera* unhandled case" p)]))
+    [_ (error "remove-complex-opera* unhandled case ~a" p)]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Explicate Control
@@ -480,11 +635,15 @@
      (delay (Seq (Collect n) (force cont)))]
     [(Allocate size type)
      (delay (Seq (Allocate size type) (force cont)))]
+    [(AllocateArray len-e type)
+     (delay (Seq (AllocateArray len-e type) (force cont)))]
 
     ;; read is effectful even when its result is discarded.
     [(Prim 'read '())
      (delay (Seq (Prim 'read '()) (force cont)))]
-    [(Prim 'vector-set! (list _atm1 (Int _n) _atm2))
+    [(Prim 'vector-set! (list _atm1 _idx _atm2))
+     (delay (Seq e (force cont)))]
+    [(Prim 'vectorof-set! (list _atm1 _idx _atm2))
      (delay (Seq e (force cont)))]
     ;; All other primitives are pure.
     [(Prim _ _) cont]
@@ -533,7 +692,7 @@
                          (explicate-pred body thn els)))]
     [(Prim 'not (list e))
      (explicate-pred e els thn)]
-    [(Prim op es) #:when (memq op '(eq? <= < > >= vector-ref))
+    [(Prim op es) #:when (memq op '(eq? <= < > >= vector-ref vectorof-ref))
      (delay
        (IfStmt (Prim op es) (force (create-block thn))
                (force (create-block els))))]
@@ -551,7 +710,7 @@
                (force (create-block thn)) (force (create-block els))))]
     [(Begin es body)
      (explicate-effects es (explicate-pred body thn els))]
-    [_ (error "explicate-pred unhandled case" cnd)]))
+    [_ (error "explicate-pred unhandled case ~a" cnd)]))
 
 (define (explicate-assign e x cont)
   (match e
@@ -595,6 +754,8 @@
      (delay (Seq (Collect n) (delay (Return (Void)))))]
     [(Prim 'vector-set! _)
      (delay (Seq e (delay (Return (Void)))))]
+    [(Prim 'vectorof-set! _)
+     (delay (Seq e (delay (Return (Void)))))]
     [_ (delay (Return e))]))
 
 (define basic-blocks '())
@@ -615,7 +776,7 @@
      (set! basic-blocks '())
      (define start (force (explicate-tail e)))
      (CProgram info (cons (cons 'start start) basic-blocks))]
-    [_ (error "explicate-control unhandled case" p)]))
+    [_ (error "explicate-control unhandled case ~a" p)]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Select Instructions
@@ -643,6 +804,84 @@
     ['> 'g]
     ['>= 'ge]))
 
+(define (pointer-type? ty)
+  (match ty
+    [`(Vector ,_ ...) #t]
+    [`(Vectorof ,_) #t]
+    [_ #f]))
+
+(define (pointer-var? v dict)
+  (pointer-type? (dict-ref dict (Var-name v) #f)))
+
+;; tuple-tag : compute the constant part of a tuple's tag.
+;; The input is the full tuple type (Vector t0 ... tn-1).
+;; Tag layout: bit 0 is always 1; bits 1..6 hold the field count;
+;; if field i has a pointer type (Vector/Vectorof), bit (7+i) is set
+;; so the garbage collector knows which fields to trace.
+(define (tuple-tag type)
+  (match type
+    [`(Vector ,field-types ...)
+     (for/fold ([tag (bitwise-ior 1 (arithmetic-shift (length field-types) 1))])
+               ([field-type (in-list field-types)]
+                [i (in-naturals)])
+       (if (pointer-type? field-type)
+           (bitwise-ior tag (arithmetic-shift 1 (+ i 7)))
+           tag))]
+    [_ (error 'tuple-tag "expected Vector type, got ~a" type)]))
+
+;; array-tag-const : compute the constant part of an array's tag.
+;; Array tag layout: bit 0 is always 1; bit 1 indicates whether the
+;; element type is a pointer type; bits 2..61 hold the array length
+;; (filled in at runtime by len << 2); bit 62 is always 1 to mark an
+;; array object; bit 63 is reserved and stays 0.
+(define (array-tag-const ty)
+  (match ty
+    [`(Vectorof ,elt-type)
+     (bitwise-ior 1
+                  (if (pointer-type? elt-type) 2 0)
+                  (arithmetic-shift 1 62))]
+    [_
+     (error 'array-tag-const "expected Vectorof type, got ~a" ty)]))
+
+(define (select-array-address array idx)
+  (list
+    ;; r11 = array base
+    (Instr 'movq (list (select-instr-atm array) (Reg 'r11)))
+    ;; rax = index
+    (Instr 'movq (list (select-instr-atm idx) (Reg 'rax)))
+    ;; rax = index + 1
+    (Instr 'addq (list (Imm 1) (Reg 'rax)))
+    ;; rax = (index + 1) * 8
+    (Instr 'salq (list (Imm 3) (Reg 'rax)))
+    ;; r11 = array + (index + 1) * 8
+    (Instr 'addq (list (Reg 'rax) (Reg 'r11)))))
+
+(define (select-alloc-array len type lhs)
+  (define len-atm (select-instr-atm len))
+  (define tag-const (array-tag-const type))
+  (append
+    (list
+      ;; r11 = len << 2
+      (Instr 'movq (list len-atm (Reg 'r11)))
+      (Instr 'salq (list (Imm 2) (Reg 'r11)))
+      ;; rax = constant tag
+      (Instr 'movq (list (Imm tag-const) (Reg 'rax)))
+      ;; rax = (len << 2) + constant tag
+      (Instr 'addq (list (Reg 'r11) (Reg 'rax)))
+      ;; r11 = old free_ptr, i.e. the new array address
+      (Instr 'movq (list (Global 'free_ptr) (Reg 'r11)))
+      ;; write array tag
+      (Instr 'movq (list (Reg 'rax) (Deref 'r11 0)))
+      ;; rax = (len + 1) * 8
+      (Instr 'movq (list len-atm (Reg 'rax)))
+      (Instr 'addq (list (Imm 1) (Reg 'rax)))
+      (Instr 'salq (list (Imm 3) (Reg 'rax)))
+      ;; free_ptr += bytes
+      (Instr 'addq (list (Reg 'rax) (Global 'free_ptr))))
+    (if lhs
+        (list (Instr 'movq (list (Reg 'r11) lhs)))
+        '())))
+
 (define (select-instr-assign lhs rhs)
   (match rhs
     [(or (Int _) (Var _) (Bool _) (Void))
@@ -650,12 +889,23 @@
     [(Prim 'read '())
      (list (Callq 'read_int 0)
            (Instr 'movq (list (Reg 'rax) lhs)))]
+    [(Prim 'exit '())
+     (list (Instr 'movq (list (Imm 255) (Reg 'rdi)))
+           (Callq 'exit 1))]
     [(Prim '- (list atm))
      (list (Instr 'movq (list (select-instr-atm atm) lhs))
            (Instr 'negq (list lhs)))]
     [(Prim '+ (list atm1 atm2))
      (list (Instr 'movq (list (select-instr-atm atm1) lhs))
            (Instr 'addq (list (select-instr-atm atm2) lhs)))]
+    [(Prim '- (list atm1 atm2))
+     (list (Instr 'movq (list (select-instr-atm atm1) lhs))
+           (Instr 'subq (list (select-instr-atm atm2) lhs)))]
+    [(Prim '* (list atm1 atm2))
+     ;; Compute into rax because the imulq destination must be a register.
+     (list (Instr 'movq (list (select-instr-atm atm1) (Reg 'rax)))
+           (Instr 'imulq (list (select-instr-atm atm2) (Reg 'rax)))
+           (Instr 'movq (list (Reg 'rax) lhs)))]
     [(Prim '- (list atm1 atm2))
      (list (Instr 'movq (list (select-instr-atm atm1) lhs))
            (Instr 'subq (list (select-instr-atm atm2) lhs)))]
@@ -680,38 +930,40 @@
            (Instr 'sarq (list (Imm 1) (Reg 'r11)))
            (Instr 'andq (list (Imm 63) (Reg 'r11)))
            (Instr 'movq (list (Reg 'r11) lhs)))]
+    [(Prim 'vectorof-length (list array))
+     ;; Load the array and its tag, then clear bit 62 (array flag).
+     (list (Instr 'movq (list (select-instr-atm array) (Reg 'r11)))
+           (Instr 'movq (list (Deref 'r11 0) (Reg 'r11)))
+           (Instr 'movq (list (Imm (arithmetic-shift 1 62)) (Reg 'rax)))
+           (Instr 'xorq (list (Reg 'rax) (Reg 'r11)))
+           ;; shift right by 2 to obtain the length
+           (Instr 'sarq (list (Imm 2) (Reg 'r11)))
+           (Instr 'movq (list (Reg 'r11) lhs)))]
+    [(Prim 'vectorof-ref (list array idx))
+     ;; Compute the element address in r11, then load the element.
+     (append (select-array-address array idx)
+             (list (Instr 'movq (list (Deref 'r11 0) lhs))))]
+    [(Prim 'vectorof-set! (list array idx val))
+     ;; Compute the element address in r11, store the value, and return 0
+     ;; for the Void result.
+     (append (select-array-address array idx)
+             (list (Instr 'movq (list (select-instr-atm val) (Deref 'r11 0)))
+                   (Instr 'movq (list (Imm 0) lhs))))]
     [(Collect size)
      (list (Instr 'movq (list (Reg 'r15) (Reg 'rdi)))
-           (Instr 'movq (list (Imm size) (Reg 'rsi)))
-           (Callq 'collect 1)
+           (Instr 'movq (list (select-instr-atm size) (Reg 'rsi)))
+           (Callq 'collect 2)
            (Instr 'movq (list (Imm 0) lhs)))]
     [(Allocate len type)
      (define bytes (* 8 (add1 len)))
-     (define (vector-tag ty)
-       (match ty
-         [`(Vector ,types ...)
-          (define len (length types))
-          (for/fold ([tag (bitwise-ior 1 (arithmetic-shift len 1))])
-                    ([field-type (in-list types)]
-                     [i (in-naturals)])
-            (if (pointer-type? field-type)
-                (bitwise-ior tag
-                             (arithmetic-shift 1 (+ i 7)))
-                tag))]
-         [_
-          (error 'vector-tag "expected Vector type, got ~a" ty)]))
-     (define (pointer-type? ty)
-       (match ty
-         [`(Vector ,_ ...) #t]
-         ['Integer #f]
-         ['Boolean #f]
-         ['Void #f]
-         [_ #f]))
-     (define tag (vector-tag type))
+     (define tag (tuple-tag type))
      (list (Instr 'movq (list (Global 'free_ptr) (Reg 'r11)))
            (Instr 'addq (list (Imm bytes) (Global 'free_ptr)))
            (Instr 'movq (list (Imm tag) (Deref 'r11 0)))
            (Instr 'movq (list (Reg 'r11) lhs)))]
+    [(AllocateArray len type)
+     ;; Delegate allocation to the shared helper.
+     (select-alloc-array len type lhs)]
     [(GlobalValue x)
      (list (Instr 'movq (list (Global x) lhs)))]
     [_ (error "select-instr-assign" rhs)]))
@@ -726,13 +978,27 @@
      (list (Instr 'xorq (list (Imm 1) (Var lhs))))]
     [(Prim 'read '())
      (list (Callq 'read_int 0))]
+    [(Prim 'exit '())
+     (list (Instr 'movq (list (Imm 255) (Reg 'rdi)))
+           (Callq 'exit 1))]
     [(Collect size)
      (list (Instr 'movq (list (Reg 'r15) (Reg 'rdi)))
-           (Instr 'movq (list (Imm size) (Reg 'rsi)))
-           (Callq 'collect 1))]
+           (Instr 'movq (list (select-instr-atm size) (Reg 'rsi)))
+           (Callq 'collect 2))]
     [(Prim 'vector-set! (list tup (Int nth) rhs))
      (list (Instr 'movq (list (select-instr-atm tup) (Reg 'r11)))
            (Instr 'movq (list (select-instr-atm rhs) (Deref 'r11 (* 8 (add1 nth))))))]
+    [(Prim 'vectorof-set! (list array idx val))
+     (append (select-array-address array idx)
+             (list (Instr 'movq (list (select-instr-atm val) (Deref 'r11 0)))))]
+    [(Allocate len type)
+     (define bytes (* 8 (add1 len)))
+     (define tag (tuple-tag type))
+     (list (Instr 'movq (list (Global 'free_ptr) (Reg 'r11)))
+           (Instr 'addq (list (Imm bytes) (Global 'free_ptr)))
+           (Instr 'movq (list (Imm tag) (Deref 'r11 0))))]
+    [(AllocateArray len type)
+     (select-alloc-array len type #f)]
     [(Assign lhs rhs)
      (select-instr-assign lhs rhs)]
     [_ (error "select-instr-stmt" stmt)]))
@@ -754,8 +1020,9 @@
      (list (Instr 'cmpq (list (select-instr-atm atm2) (select-instr-atm atm1)))
            (JmpIf (cc cmp) label1)
            (Jmp label2))]
-    [(IfStmt (Prim 'vector-ref (list tup nth)) (Goto label1) (Goto label2))
-     (define e (Prim 'vector-ref (list tup nth)))
+    [(IfStmt (Prim op (list tup nth)) (Goto label1) (Goto label2))
+     #:when (memq op '(vector-ref vectorof-ref))
+     (define e (Prim op (list tup nth)))
      (append (select-instr-assign (Reg 'rax) e)
              (list (Instr 'cmpq (list (Imm 1) (Reg 'rax)))
                    (JmpIf 'e label1)
@@ -763,7 +1030,7 @@
                    ))]
     [_ (error "select-instr-tail unhandled case" tail)]))
 
-;; select-instructions : Ctup -> x86Global
+;; select-instructions : Carray -> x86Global
 (define (select-instructions p)
   (match p
     [(CProgram info blocks)
@@ -825,9 +1092,8 @@
      (list->set (take arg-passed-reg n))]
     [(Retq)
      (set (Reg 'rsp))]
-    [(Instr 'xorq (list src dst))
-     (set-union (location src) (location dst))]
-    [(Instr 'cmpq (list dst src))
+    [(Instr op (list src dst))
+     #:when (memq op '(eq? cmpq andq salq sarq xorq imulq))
      (set-union (location src) (location dst))]
     [(Instr 'set (list cc _)) #:when (memq cc '(eq? e ne l le g ge))
      (set)]
@@ -855,7 +1121,8 @@
        (Reg r))]
     [(Retq)
      (set (Reg 'rsp))]
-    [(Instr 'xorq (list _ dst))
+    [(Instr op (list _ dst))
+     #:when (memq op '(eq? andq salq sarq xorq imulq))
      (written-location dst)]
     [(Instr 'cmpq (list _ _))
      (set)]
@@ -983,14 +1250,6 @@
 
      (define (build-interference-graph instrs live-after)
        (define locals-types (dict-ref info 'locals-types))
-       (define (tuple-type? t)
-         (match t
-           [`(Vector ,_ ...) #t]
-           [_ #f]))
-       (define tuple-vars
-         (for/set ([(x t) (in-dict locals-types)]
-                   #:when (tuple-type? t))
-           x))
        (for ([instr (in-list instrs)]
              [lafter (in-list live-after)])
          (match instr
@@ -1020,7 +1279,7 @@
             (when Callq-Collect?
               (for* ([v (in-set lafter)]
                      #:when (and (Var? v)
-                                 (set-member? tuple-vars (Var-name v)))
+                                 (pointer-var? v locals-types))
                      [r (in-set callee-save-locs)])
                 (add-edge! graph v r)))])))
 
@@ -1322,12 +1581,6 @@
 ;; root stack.
 (define (assign-locations colors locals-types)
   (define k (num-registers-for-alloc))
-  (define (tuple-type? t)
-    (match t
-      [`(Vector ,_ ...) #t]
-      [_ #f]))
-  (define (tuple-var? v)
-    (tuple-type? (dict-ref locals-types (Var-name v) #f)))
 
   (define used-callee
     (for/set ([(_v c) (in-hash colors)]
@@ -1338,12 +1591,12 @@
   (define normal-colors
     (for/set ([(v c) (in-hash colors)]
               #:when (and (>= c k)
-                          (not (tuple-var? v))))
+                          (not (pointer-var? v locals-types))))
       c))
   (define root-colors
     (for/set ([(v c) (in-hash colors)]
               #:when (and (>= c k)
-                          (tuple-var? v)))
+                          (pointer-var? v locals-types)))
       c))
 
   ;; Saved callee-saved registers occupy -8 .. -8C(%rbp), so ordinary
@@ -1362,7 +1615,7 @@
       (cond
         [(< c k)
          (values v (Reg (color->register c)))]
-        [(tuple-var? v)
+        [(pointer-var? v locals-types)
          (values v (hash-ref root-color->loc c))]
         [else
          (values v (hash-ref normal-color->loc c))])))
@@ -1553,7 +1806,8 @@
      (define used-callee (dict-ref info 'used-callee))
      (define num-root-spills (dict-ref info 'num-root-spills))
 
-     (define init-root-space 65536)
+     (define init-root-space (runtime-config:rootstack-size))
+     (define init-heap-size (runtime-config:heap-size))
      (define used-root-space (* 8 num-root-spills))
 
      ;; Zero all newly allocated root-stack slots before any collect call
@@ -1571,7 +1825,7 @@
 
      (define init-root-stack
        (append (list (Instr 'movq (list (Imm init-root-space) (Reg 'rdi)))
-                     (Instr 'movq (list (Imm init-root-space) (Reg 'rsi)))
+                     (Instr 'movq (list (Imm init-heap-size) (Reg 'rsi)))
                      (Callq 'initialize 2)
                      ;; Set up the root stack for main.
                      (Instr 'movq (list (Global 'rootstack_begin)
@@ -1607,13 +1861,15 @@
 (define compiler-passes
   `(
     ;; Uncomment the following passes as you finish them.
-    ("desugar struct" ,desugar-struct ,interp-Lvec ,type-check-Lvec)
-    ("shrink" ,shrink ,interp-Lvec ,type-check-Lvec)
-    ("uniquify" ,uniquify ,interp-Lvec ,type-check-Lvec-has-type)
-    ("expose allocation" ,expose-allocation ,interp-Lvec-prime ,type-check-Lvec)
-    ("uncover get!" ,uncover-get! ,interp-Lvec-prime ,type-check-Lvec)
-    ("remove complex opera*" ,remove-complex-opera* ,interp-Lvec-prime ,type-check-Lvec)
-    ("explicate control" ,explicate-control ,interp-Cvec ,type-check-Cvec)
+    ("desugar struct" ,desugar-struct ,interp-Lvecof ,type-check-Lvecof)
+    ("shrink" ,shrink ,interp-Lvecof ,type-check-Lvecof)
+    ("uniquify" ,uniquify ,interp-Lvecof ,type-check-Lvecof-has-type)
+    ("resolve" ,resolve ,interp-Lvecof ,type-check-Lvecof-has-type)
+    ("check bounds" ,check-bounds ,interp-Lvecof ,type-check-Lvecof-has-type)
+    ("expose allocation" ,expose-allocation ,interp-Lvecof-prime ,type-check-Lvecof)
+    ("uncover get!" ,uncover-get! ,interp-Lvecof-prime ,type-check-Lvecof)
+    ("remove complex opera*" ,remove-complex-opera* ,interp-Lvecof-prime ,type-check-Lvecof)
+    ("explicate control" ,explicate-control ,interp-Cvecof ,type-check-Cvecof)
     ("instruction selection" ,select-instructions ,interp-pseudo-x86-2)
     ("uncover live" ,uncover-live ,interp-pseudo-x86-2)
     ("build interference" ,build-interference ,interp-pseudo-x86-2)

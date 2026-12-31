@@ -1,7 +1,7 @@
 #lang racket
 
 (require "utilities.rkt")
-(require "type-check-Lvec.rkt")
+(require "type-check-Lvecof.rkt")
 
 (provide type-check-Lstruct
          type-check-Lstruct-class
@@ -138,7 +138,7 @@
 ;; type-check-Lstruct
 
 (define type-check-Lstruct-class
-  (type-check-struct-mixin type-check-Lvec-class))
+  (type-check-struct-mixin type-check-Lvecof-class))
 
 (define (type-check-Lstruct p)
   (send (new type-check-Lstruct-class) type-check-program p))

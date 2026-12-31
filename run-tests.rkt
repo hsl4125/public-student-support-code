@@ -24,7 +24,7 @@
          all-tests)))
 
 ;; The following tests the intermediate-language outputs of the passes.
-(interp-tests "struct" type-check-Lstruct compiler-passes interp-Lstruct "struct_test" (tests-for "struct"))
+(interp-tests "vectors" type-check-Lstruct compiler-passes interp-Lstruct "vectors_test" (tests-for "vectors"))
 
 ;; The following tests the final x86 code.
-(compiler-tests "struct" type-check-Lstruct compiler-passes "struct_test" (tests-for "struct"))
+(compiler-tests "vectors" type-check-Lstruct compiler-passes "vectors_test" (tests-for "vectors"))

@@ -36,7 +36,7 @@
            (values (cond [(typed-vecof) (HasType mk-vec vec-type)]
                          [else mk-vec])
                    vec-type)]
-          
+
           [(Prim 'vector-ref (list e1 e2))
            (define-values (e1^ t) (recur e1))
            (match t
@@ -55,8 +55,8 @@
                  (error 'type-check
                         "expected constant index, not ~a" e2)])]
              [else (error 'type-check "expect Vector, not ~a\nin ~v" t e)])]
-          
-          [(Prim 'vector-set! (list e1 e2 arg) )
+
+          [(Prim 'vector-set! (list e1 e2 arg))
            (define-values (e-vec t-vec) (recur e1))
            (define-values (e-arg^ t-arg) (recur arg))
            (match t-vec
@@ -64,8 +64,8 @@
               (define-values (e2^ t2) (recur e2))
               (check-type-equal? t2 'Integer e2)
               (check-type-equal? elt-type t-arg e)
-              (values (Prim 'vector-set! (list e-vec e2^ e-arg^))  'Void)]
-             
+              (values (Prim 'vector-set! (list e-vec e2^ e-arg^)) 'Void)]
+
              [`(Vector ,ts ...)
               (match e2
                 [(Int i)
@@ -78,17 +78,17 @@
                  (error 'type-check
                         "expected constant index, not ~a" e2)])]
              [else (error 'type-check "expect Vector, not ~a\nin ~v" t-vec e)])]
-          
+
           [(Prim 'vector-length (list e))
            (define-values (e^ t) (recur e))
            (match t
              [`(Vectorof ,elt-type)
-              (values (Prim 'vector-length (list e^))  'Integer)]
+              (values (Prim 'vector-length (list e^)) 'Integer)]
 
              [`(Vector ,ts ...)
-              (values (Prim 'vector-length (list e^))  'Integer)]
+              (values (Prim 'vector-length (list e^)) 'Integer)]
              [else (error 'type-check "expect Vector, not ~a\nin ~v" t e)])]
-          
+
           [(Prim 'vectorof-ref (list e1 e2))
            (define-values (e1^ t1) (recur e1))
            (define-values (e2^ t2) (recur e2))
@@ -99,8 +99,8 @@
              [else
               (error 'type-check
                      "expected a vectorof in vectorof-ref, not " t1)])]
-          
-          [(Prim 'vectorof-set! (list e1 e2 e3) )
+
+          [(Prim 'vectorof-set! (list e1 e2 e3))
            (define-values (e-vec t-vec) (recur e1))
            (define-values (e2^ t2) (recur e2))
            (define-values (e-arg^ t-arg) (recur e3))
@@ -108,18 +108,18 @@
            (match t-vec
              [`(Vectorof ,elt-type)
               (check-type-equal? elt-type t-arg e)
-              (values (Prim 'vectorof-set! (list e-vec e2^ e-arg^))  'Void)]
+              (values (Prim 'vectorof-set! (list e-vec e2^ e-arg^)) 'Void)]
              [else ((super type-check-exp env) e)])]
-          
+
           [(Prim 'vectorof-length (list e1))
            (define-values (e1^ t1) (recur e1))
-	   (debug 'type-check-exp "vectorof-length type: " t1)
+           (debug 'type-check-exp "vectorof-length type: " t1)
            (match t1
              [`(Vectorof ,t)
-              (values (Prim 'vectorof-length (list e1^))  'Integer)]
+              (values (Prim 'vectorof-length (list e1^)) 'Integer)]
              [else
-	      ;; error here instead? -Jeremy
-	      ((super type-check-exp env) e)])]
+              ;; error here instead? -Jeremy
+              ((super type-check-exp env) e)])]
 
           [(AllocateArray e1 t)
            (define-values (e1^ t1) (recur e1))
@@ -128,7 +128,7 @@
 
           [(HasType e t)
            ((type-check-exp env) e)]
-          
+
           [else ((super type-check-exp env) e)])))
     ))
 
@@ -144,7 +144,7 @@
       (append '((* . ((Integer Integer) . Integer))
                 (exit . (() . _)))
               (super operator-types)))
-    
+
     (define/override (type-check-exp env)
       (lambda (e)
         (debug 'type-check-exp "vecof" e)
@@ -161,7 +161,7 @@
               (values (Prim 'vector-ref (list e1^^ e2^))
                       elt-type)]
              [else ((super type-check-exp env) e)])]
-          [(Prim 'vector-set! (list e1 e2 e3) )
+          [(Prim 'vector-set! (list e1 e2 e3))
            (define-values (e-vec t-vec) (recur e1))
            (match t-vec
              [`(Vectorof ,elt-type)
@@ -171,7 +171,7 @@
               (define-values (e-arg^ t-arg) (recur e3))
               (check-type-equal? t2 'Integer e2)
               (check-type-equal? elt-type t-arg e)
-              (values (Prim 'vector-set! (list e-vec^ e2^ e-arg^))  'Void)]
+              (values (Prim 'vector-set! (list e-vec^ e2^ e-arg^)) 'Void)]
              [else ((super type-check-exp env) e)])]
           [(Prim 'vector-length (list e1))
            (define-values (e1^ t1) (recur e1))
@@ -179,7 +179,7 @@
                               [else e1^]))
            (match t1
              [`(Vectorof ,t)
-              (values (Prim 'vector-length (list e1^^))  'Integer)]
+              (values (Prim 'vector-length (list e1^^)) 'Integer)]
              [else ((super type-check-exp env) e)])]
           [else ((super type-check-exp env) e)])))
 

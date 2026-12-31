@@ -148,7 +148,10 @@
            vec]
           [(AllocateProxy ty) (build-vector 3 (lambda a uninitialized))]
           [(Collect size)
-           (unless (exact-nonnegative-integer? size)
+           (define size^ (if (exact-nonnegative-integer? size)
+                             size
+                             (recur size)))
+           (unless (exact-nonnegative-integer? size^)
              (error 'interp_exp "invalid argument to collect in ~a" ast))
            (void)]
 	  [else ((super interp_exp env) ast)]
