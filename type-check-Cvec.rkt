@@ -16,14 +16,17 @@
       (define (recur e) (send this free-vars-exp e))
       (match e
         [(HasType e t) (recur e)]
-        [(Collect size) (set)]
+        [(Collect size-e) (recur size-e)]
         [(Allocate size ty) (set)]
         [(GlobalValue name) (set)]
         [else (super free-vars-exp e)]))
 
     (define/override ((type-check-stmt env) s)
       (match s
-        [(Collect size) (void)]
+        [(Collect size-e)
+         (define-values (_ size-type) ((type-check-exp env) size-e))
+         (check-type-equal? size-type 'Integer s)
+         (void)]
         [(Prim 'vector-set! (list vec index rhs))
          #:when (and (exp-ready? vec env) (exp-ready? index env)
                      (exp-ready? rhs env))

@@ -17,9 +17,9 @@
 (define (type-check-vec-mixin super-class)
   (class super-class
     (super-new)
-    
+
     (inherit check-type-equal?)
-    
+
     (define/override (type-equal? t1 t2)
       (debug 'type-equal? "lenient" t1 t2)
       (match* (t1 t2)
@@ -59,7 +59,7 @@
                  (error 'type-check
                         "expected constant index, not ~a" e2)])]
              [else (error 'type-check "expect Vector, not ~a\nin ~v" t e)])]
-          [(Prim 'vector-set! (list e1 e2 arg) )
+          [(Prim 'vector-set! (list e1 e2 arg))
            (define-values (e-vec t-vec) (recur e1))
            (define-values (e-arg^ t-arg) (recur arg))
            (match t-vec
@@ -79,21 +79,23 @@
            (define-values (e^ t) (recur e))
            (match t
              [`(Vector ,ts ...)
-              (values (Prim 'vector-length (list e^))  'Integer)]
+              (values (Prim 'vector-length (list e^)) 'Integer)]
              [else (error 'type-check "expect Vector, not ~a\nin ~v" t e)])]
           [(Prim 'eq? (list arg1 arg2))
            (define-values (e1 t1) (recur arg1))
            (define-values (e2 t2) (recur arg2))
            (match* (t1 t2)
-             [(`(Vector ,ts1 ...)  `(Vector ,ts2 ...))  (void)]
-             [(other wise)  (check-type-equal? t1 t2 e)])
+             [(`(Vector ,ts1 ...) `(Vector ,ts2 ...)) (void)]
+             [(other wise) (check-type-equal? t1 t2 e)])
            (values (Prim 'eq? (list e1 e2)) 'Boolean)]
           [(GlobalValue name)
            (values (GlobalValue name) 'Integer)]
           [(Allocate size t)
            (values (Allocate size t) t)]
           [(Collect size)
-           (values (Collect size) 'Void)]
+           (define-values (size^ size-type) (recur size))
+           (check-type-equal? size-type 'Integer e)
+           (values (Collect size^) 'Void)]
           [else ((super type-check-exp env) e)]
           )))
     ))
